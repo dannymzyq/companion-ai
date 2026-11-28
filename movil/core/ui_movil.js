@@ -683,28 +683,45 @@ export function init() {
     const lanCard = el('div', 'set-card');
     const head = el('div', 'card-head');
     head.append(el('h3', null, 'Modo En Casa (tu PC por Wi-Fi)'));
-    const desc = el('p', 'card-desc', 'Pega el enlace de emparejamiento de tu PC en la misma red local (ej. https://192.168.1.50:8200/?pair=…) para usar su voz F5-TTS o Kokoro y compartir memoria en vivo.');
+    const desc = el('p', 'card-desc', 'Escanea el código QR que muestra la PC en Ajustes › Estado › Modo En Casa (con «Escanear código» o con la cámara del teléfono). También puedes pegar aquí el enlace. Así usa la voz de tu PC y comparte la memoria en vivo.');
     const row = el('div', 'preset-bar');
     const inp = el('input');
     inp.type = 'url';
     inp.placeholder = 'https://192.168.x.x:8200/?pair=…';
     try { inp.value = localStorage.getItem('companion.lan_pc') || ''; } catch {}
-    const go = el('button', 'ghost', 'Abrir PC');
-    go.type = 'button';
-    go.onclick = () => {
-      const raw = inp.value.trim();
+    // Solo direcciones privadas (red local o Tailscale 100.64.0.0/10), por https (0.11.1) o http (PCs anteriores).
+    const valida = (raw) => {
       let u;
-      try { u = new URL(raw); } catch { aviso('Escribe una dirección https:// válida de tu red local.'); return; }
+      try { u = new URL(String(raw || '').trim()); } catch { aviso('Escribe una dirección https:// válida de tu red local.'); return null; }
       const isPrivateLan = /^(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})$/.test(u.hostname);
       if (!['https:', 'http:'].includes(u.protocol) || !isPrivateLan) {
         aviso('Por seguridad solo se permiten direcciones privadas de tu red local (192.168.x.x, 10.x.x.x, 172.16-31.x.x o Tailscale 100.64-127.x.x).');
-        return;
+        return null;
       }
       try { localStorage.setItem('companion.lan_pc', u.href); } catch {}
-      window.open(u.href, '_blank', 'noopener');
+      return u;
+    };
+    const go = el('button', 'ghost', 'Abrir PC');
+    go.type = 'button';
+    go.onclick = () => {
+      const u = valida(inp.value);
+      if (u) window.open(u.href, '_blank', 'noopener');      // toque del usuario: el nativo lo pasa al navegador
+    };
+    // «Escanear código»: cámara nativa (qr.scan devuelve el texto o null). Oculto si la plataforma no lo tiene.
+    const scan = el('button', 'ghost', 'Escanear código');
+    scan.type = 'button';
+    scan.hidden = true;
+    call('qr.available').then((si) => { scan.hidden = !si; }).catch(() => {});
+    scan.onclick = async () => {
+      let texto = null;
+      try { texto = await call('qr.scan'); } catch (e) { aviso(e.message || 'No se pudo abrir la cámara.'); return; }
+      if (!texto) return;
+      inp.value = texto;
+      const u = valida(texto);
+      if (u) call('url.open', { url: u.href }).catch(() => window.open(u.href, '_blank', 'noopener'));
     };
     row.append(inp, go);
-    lanCard.append(head, desc, row);
+    lanCard.append(head, desc, row, scan);
     memTab.append(lanCard);
   }
 
