@@ -22,7 +22,7 @@ final class EscanerQR: NSObject, DataScannerViewControllerDelegate {
             self?.terminar(nil)
         })
         nav.modalPresentationStyle = .fullScreen
-        guard var top = web.window?.rootViewController else { throw BridgeError("Sin ventana") }
+        guard var top = (web.window ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first)?.rootViewController else { throw BridgeError("Sin ventana") }
         while let p = top.presentedViewController { top = p }
         hoja = vc
         return await withCheckedContinuation { c in

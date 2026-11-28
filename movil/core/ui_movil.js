@@ -701,11 +701,26 @@ export function init() {
       try { localStorage.setItem('companion.lan_pc', u.href); } catch {}
       return u;
     };
+    // Con la huella del certificado en el enlace (https://IP:PUERTO/?pair=…#fp=64 hex, PC 0.11.2+): se abre dentro de
+    // la app (casa.open: vista propia sin puente, que solo acepta ese certificado). Sin huella, o si la plataforma no
+    // lo tiene, al navegador como antes.
+    const abrirPC = (u, alNavegador) => {
+      const fp = (/(?:^#|&)fp=([0-9a-fA-F:]{64,95})(?:&|$)/.exec(u.hash) || [])[1];
+      if (!fp || u.protocol !== 'https:') {
+        aviso('Este enlace no trae la huella del certificado: se abre en el navegador. Para abrirlo dentro de la app, reinicia Companion en la PC y vuelve a escanear su código.');
+        setTimeout(alNavegador, 1800);
+        return;
+      }
+      call('casa.open', { url: u.href, fp }).catch((e) => {
+        if (/no válid/i.test(e && e.message || '')) aviso('El enlace o su huella no son válidos.');
+        else alNavegador();
+      });
+    };
     const go = el('button', 'ghost', 'Abrir PC');
     go.type = 'button';
     go.onclick = () => {
       const u = valida(inp.value);
-      if (u) window.open(u.href, '_blank', 'noopener');      // toque del usuario: el nativo lo pasa al navegador
+      if (u) abrirPC(u, () => call('url.open', { url: u.href }).catch(() => window.open(u.href, '_blank', 'noopener')));
     };
     // «Escanear código»: cámara nativa (qr.scan devuelve el texto o null). Oculto si la plataforma no lo tiene.
     const scan = el('button', 'ghost', 'Escanear código');
@@ -718,7 +733,7 @@ export function init() {
       if (!texto) return;
       inp.value = texto;
       const u = valida(texto);
-      if (u) call('url.open', { url: u.href }).catch(() => window.open(u.href, '_blank', 'noopener'));
+      if (u) abrirPC(u, () => call('url.open', { url: u.href }).catch(() => window.open(u.href, '_blank', 'noopener')));
     };
     row.append(inp, go);
     lanCard.append(head, desc, row, scan);
