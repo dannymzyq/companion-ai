@@ -64,11 +64,23 @@ final class EnCasa: UIViewController, WKNavigationDelegate, WKUIDelegate {
         cfg.image = UIImage(systemName: "chevron.left")
         cfg.imagePadding = 4
         cfg.cornerStyle = .capsule
-        cfg.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.85)
+        cfg.baseBackgroundColor = UIColor(white: 0.2, alpha: 1)
+        cfg.buttonSize = .small
         cfg.baseForegroundColor = .white
         cerrar.configuration = cfg
         cerrar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(cerrar)
+
+        let barra = UIView()
+        barra.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
+        barra.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(barra, belowSubview: cerrar)
+        let titulo = UILabel()
+        titulo.text = "Tu PC · En Casa"
+        titulo.textColor = .white
+        titulo.font = .preferredFont(forTextStyle: .headline)
+        titulo.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(titulo)
 
         estado.textColor = .lightGray
         estado.numberOfLines = 0
@@ -78,12 +90,19 @@ final class EnCasa: UIViewController, WKNavigationDelegate, WKUIDelegate {
         view.addSubview(estado)
 
         NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: view.topAnchor),
+            // Barra propia arriba («Volver» y el nombre), y la página de la PC debajo: el botón no tapa su interfaz.
+            barra.topAnchor.constraint(equalTo: view.topAnchor),
+            barra.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            barra.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            barra.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 48),
+            cerrar.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            cerrar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
+            titulo.centerYAnchor.constraint(equalTo: cerrar.centerYAnchor),
+            titulo.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            web.topAnchor.constraint(equalTo: barra.bottomAnchor),
             web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            cerrar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            cerrar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             estado.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             estado.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
             estado.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),

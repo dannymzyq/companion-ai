@@ -236,6 +236,7 @@ function pipFrame() {
     const t = setTimeout(r, 150);
     requestAnimationFrame(() => { clearTimeout(t); pipCopy(); r(); });
   });
+  av.keepDrawing = true;                          // avatar.js no dibuja con la página oculta salvo esto (0.11)
   try { av.setVoice(a ? a.analyse() : { vol: 0 }); av.update(); } catch { /* el siguiente cuadro */ }
   pipCopy();
   return Promise.resolve();
@@ -339,6 +340,7 @@ function cerrarFlotante() {
   if (pip.latido) { try { pip.latido.disconnect(); } catch { /* ya */ } pip.latido = null; }
   clearInterval(pip.timer); pip.timer = null; pip.on = false;
   const av = window.companion && window.companion.avatar;
+  if (av) av.keepDrawing = false;
   if (av && pip.watch) { av._frameWatch = pip.watch; pip.watch = null; }
   call('pip.close').catch(() => {});
 }
@@ -708,7 +710,7 @@ export function init() {
       const fp = (/(?:^#|&)fp=([0-9a-fA-F:]{64,95})(?:&|$)/.exec(u.hash) || [])[1];
       if (!fp || u.protocol !== 'https:') {
         aviso('Este enlace no trae la huella del certificado: se abre en el navegador. Para abrirlo dentro de la app, reinicia Companion en la PC y vuelve a escanear su código.');
-        setTimeout(alNavegador, 1800);
+        alNavegador();
         return;
       }
       call('casa.open', { url: u.href, fp }).catch((e) => {
