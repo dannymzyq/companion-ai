@@ -45,7 +45,8 @@ final class EscanerQR: NSObject, DataScannerViewControllerDelegate {
         guard let c = seguir else { return }
         seguir = nil
         hoja?.stopScanning()
-        hoja?.navigationController?.dismiss(animated: true)
-        c.resume(returning: texto)
+        // La respuesta va cuando la cámara ya se cerró: si no, la pantalla de En Casa no se puede presentar encima.
+        if let nav = hoja?.navigationController { nav.dismiss(animated: true) { c.resume(returning: texto) } }
+        else { c.resume(returning: texto) }
     }
 }
