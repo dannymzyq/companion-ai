@@ -19,6 +19,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
         v.alCerrar = { [weak self] in self?.webView?.evaluateJavaScript("window.__native.emit('pip', false)", completionHandler: nil) }
         return v
     }()
+    private lazy var escaner = EscanerQR()
     lazy var pantalla: ReceptorPantalla = {
         let r = ReceptorPantalla()
         r.alCuadro = { [weak self] jpeg in
@@ -172,6 +173,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
             if pantalla.activa { return true }
             ReceptorPantalla.pedirTransmision(en: web)
             return false
+        case "qr.available":
+            return EscanerQR.disponible
+        case "qr.scan":
+            // Modo En Casa: lee el QR que muestra la PC; null si se cancela.
+            guard let web = webView else { throw BridgeError("Sin vista") }
+            return try await escaner.escanear(desde: web)
+        case "url.open":
+            // Abre en el navegador una dirección que la página ya validó (Modo En Casa tras escanear). Solo http(s).
+            guard let raw = a["url"] as? String, let url = URL(string: raw),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw BridgeError("Dirección no válida") }
+            return await UIApplication.shared.open(url)
         case "screen.stop":
             pantalla.parar()
             return true
