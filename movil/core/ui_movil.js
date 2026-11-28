@@ -678,7 +678,7 @@ export function init() {
   if (pestana) pestana.textContent = 'Memoria';
 
   // Modo En Casa (cliente LAN opt-in): conecta con el servidor de tu PC en red privada Wi-Fi (192.168.x.x / 10.x.x.x / 172.16-31.x.x / Tailscale 100.64-127.x.x), por https (0.11.1) o http (PCs anteriores).
-  const memTab = $('tab-memoria');
+  const memTab = $('stab-panel-memoria') || $('tab-memoria');   // 0.11.0 renombró la pestaña
   if (memTab) {
     const lanCard = el('div', 'set-card');
     const head = el('div', 'card-head');
