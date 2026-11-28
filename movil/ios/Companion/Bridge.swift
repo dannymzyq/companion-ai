@@ -184,6 +184,12 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
             guard let raw = a["url"] as? String, let url = URL(string: raw),
                   ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw BridgeError("Dirección no válida") }
             return await UIApplication.shared.open(url)
+        case "casa.open":
+            // Modo En Casa dentro de la app, con la huella del certificado del QR (EnCasa.swift).
+            guard let web = webView, let raw = a["url"] as? String, let url = URL(string: raw),
+                  let fp = a["fp"] as? String else { throw BridgeError("Enlace no válido") }
+            try EnCasa.abrir(url, huella: fp, desde: web)
+            return true
         case "screen.stop":
             pantalla.parar()
             return true
