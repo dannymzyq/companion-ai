@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import OSLog
+import UIKit
 import WebKit
 
 let webLog = Logger(subsystem: "local.companion", category: "web")
@@ -198,6 +199,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
         decisionHandler(origin.protocol == AppScheme.scheme ? .grant : .deny)   // micrófono y cámara
+    }
+
+    /// window.open de la página («Abrir PC» del Modo En Casa): sin esto WebKit lo descarta en silencio. Lo que no es
+    /// de la propia app se abre en Safari, que muestra el aviso del certificado propio de la PC y deja usar el
+    /// micrófono por https. Solo http(s).
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+            UIApplication.shared.open(url)
+        }
+        return nil
     }
 
     private func runStream(_ id: Int, _ req: URLRequest) async {
