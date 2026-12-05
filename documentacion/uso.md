@@ -461,16 +461,27 @@ siempre que no haya un juego usando la tarjeta.
   **Trivia**, **20 preguntas** o **Veo, veo**.
 - **Diario de recuerdos y Mochila del Compañero**: en *Ajustes › Acciones y memoria* puedes buscar al instante entre tus
   recuerdos y resúmenes pasados, fijar 📌 los esenciales o editarlos en línea. En *Ajustes › Estado* se exporta o
-  importa la **Mochila** (`.json` sin claves ni secretos) entre PC, Mac, Rust-Live y móvil.
+  importa la **Mochila** (`.json` sin claves ni secretos) entre PC, Mac, Companion Live y el teléfono.
+  - Importar **añade** lo que no tengas ya (recuerdos, resúmenes, personalidades propias y perfiles de personaje) y no
+    borra ni sustituye nada.
+  - Antes de importar dice qué trae. Si la mochila tiene otro perfil (nombre y año de nacimiento, que decide los temas
+    +18) u otra personalidad elegida, pregunta si quieres usarlos; si no los marcas, se quedan los tuyos.
+- **Copias de seguridad de los recuerdos**: una vez al día se copia la memoria (`data\companion.db`) en `data\copias`, y
+  se guardan las de la última semana. Lo que borres sigue en esas copias hasta que salgan de la semana; «Olvidar todo»
+  las borra también. Cómo recuperar una: [instalacion.md](instalacion.md#5-problemas-frecuentes).
 - **Modo En Casa** (*Ajustes › Estado*, apagado por defecto): tu teléfono, en la misma Wi-Fi, conversa con este
   companion (su voz, su personaje y su memoria).
   - Al encenderlo, el companion escucha también en las IP de tu red (Windows puede pedir permiso al cortafuegos:
-    acéptalo solo para redes privadas) y enseña un enlace con una llave larga (`https://IP:8200/?pair=…`). Al
-    abrirlo en el teléfono, la llave queda en una cookie y desaparece de la dirección.
+    acéptalo solo para redes privadas) y enseña un **código QR** con el enlace. Escanéalo con la cámara del teléfono
+    y se abre en su navegador, sin copiar nada. Debajo está el mismo enlace (`https://IP:8200/?pair=…`) para copiarlo.
+    Si la PC tiene varias redes (Wi-Fi y Tailscale, por ejemplo), elige cuál en «Red». Al abrirlo en el teléfono, la
+    llave queda en una cookie y desaparece de la dirección.
   - Va cifrado (`https`) con un certificado propio de esta PC, así que el navegador del teléfono deja usar el
     micrófono. La primera vez avisa de que el certificado no es de confianza: si la huella que enseña coincide con la
     de Ajustes, continúa. El certificado se guarda en `data\en_casa` y se renueva solo si cambia la IP de la PC o le
     queda menos de un mes.
+  - Si la PC cambia de IP (otra red, o el router le da otra), vuelve a abrir la escucha en la nueva en menos de un
+    minuto. El enlace cambia con la IP: ábrelo otra vez en el teléfono desde Ajustes.
   - Al apagarlo deja de escuchar en la red. «Renovar enlace» invalida el anterior y desconecta los teléfonos.
   - Desde el teléfono solo se conversa: no se cambian ajustes, no se exportan datos y no hay acciones en la PC.
 - **Herramientas MCP** (*Ajustes › Acciones y memoria*, avanzado): conecta servidores MCP locales

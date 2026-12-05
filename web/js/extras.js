@@ -386,29 +386,171 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
       } catch (e) { toast(e.message, true); }
     };
   }
+  // Importar (28 nov 2026): un diálogo propio dice qué trae la mochila y deja elegir si usar su perfil (con el año de
+  // nacimiento, que decide los temas +18) y su personalidad; los dos empiezan sin marcar. El confirm() del navegador
+  // no sirve: en la app del iPhone no sale. Lo que no se elige ni se manda, así que tampoco lo cambia una edición sin
+  // actualizar (el teléfono o Companion Live de la 0.11.1, que aplicaban todo lo que llegaba).
+  const PACK = 'companion-backpack-v1';
+  const count = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : '');
+  const joinEs = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] || '');
+  const adultYear = (y) => Number.isInteger(Number(y)) && Number(y) > 0 && new Date().getFullYear() - Number(y) - 1 >= 18;
+  // Las mochilas de todas las ediciones: la PC las marca con `format` y el teléfono y Companion Live con `schema`;
+  // el recuerdo es `fact` o `content`, y la personalidad elegida va en `personality.selected` o en `personality_id`.
+  const readPack = (raw) => {
+    if (!raw || typeof raw !== 'object' || ![raw.format, raw.schema].includes(PACK)) return null;
+    const list = (v) => (Array.isArray(v) ? v : []);
+    const pers = raw.personality && typeof raw.personality === 'object' ? raw.personality : {};
+    const custom = (Array.isArray(pers.custom) ? pers.custom : list(raw.custom_personalities)).filter((c) => c && typeof c === 'object');
+    return {
+      ...raw, format: PACK, schema: PACK,
+      memories: list(raw.memories).map((m) => (m && typeof m === 'object' ? { ...m, fact: m.fact || m.content || '' } : { fact: String(m || '') })),
+      summaries: list(raw.summaries), presets: list(raw.presets),
+      personality: { selected: typeof (pers.selected || raw.personality_id) === 'string' ? (pers.selected || raw.personality_id) : '', custom },
+      custom_personalities: custom,
+    };
+  };
+  const profileChange = (pack) => {
+    const p = pack.profile;
+    if (!p || typeof p !== 'object' || !String(p.name || '').trim() || !p.birth_year) return null;
+    const now = (getConfig() || {}).profile || {};
+    const name = String(p.name).trim().slice(0, 40);
+    if (name === String(now.name || '').trim() && Number(p.birth_year) === Number(now.birth_year) && String(p.gender || '') === String(now.gender || '')) return null;
+    let text = `Usar su perfil: te llamaría «${name}», con año de nacimiento ${p.birth_year}`;
+    text += now.name ? ` (ahora: «${now.name}», ${now.birth_year}).` : '.';
+    if (adultYear(p.birth_year) !== adultYear(now.birth_year)) text += ' Ese año cambia si se permiten los temas +18.';
+    return text;
+  };
+  const personalityChange = async (pack) => {
+    const id = pack.personality.selected;
+    const cur = (getConfig() || {}).personality || {};
+    if (!id || id === cur.id) return null;
+    let name = (pack.personality.custom.find((c) => c.id === id) || {}).name;
+    if (!name) {
+      try { name = ((await jfetch('/api/personality')).personalities || []).find((p) => p.id === id)?.name; } catch { /* sin nombre */ }
+    }
+    if (!name) return null;                // una propia de otro equipo que no viene en la mochila: no se puede elegir
+    return `Cambiar a su personalidad, «${String(name).slice(0, 40)}»${cur.name ? ` (ahora: «${cur.name}»)` : ''}.`;
+  };
+  const packBody = (pack, useProfile, usePersonality) => {
+    const body = { ...pack, use_profile: useProfile, use_personality: usePersonality };
+    delete body.merge;                                   // importar nunca borra lo que ya hay
+    if (!useProfile) { delete body.profile; delete body.morning_briefing; }
+    if (usePersonality) body.personality_id = pack.personality.selected;
+    else { delete body.personality_id; body.personality = { custom: pack.personality.custom }; }
+    return body;
+  };
+  const askImport = (lines, choices) => new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'ask';
+    const title = document.createElement('h3');
+    title.textContent = 'Importar mochila';
+    dlg.append(title, ...lines.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+    const boxes = choices.map(({ key, text }) => {
+      const label = document.createElement('label');
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox' });
+      label.append(box, Object.assign(document.createElement('span'), { textContent: text }));
+      dlg.append(label);
+      return [key, box];
+    });
+    const row = Object.assign(document.createElement('div'), { className: 'ask-actions' });
+    const no = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: 'Cancelar' });
+    const yes = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Importar' });
+    row.append(no, yes);
+    dlg.append(row);
+    let closed = false;
+    const done = (ok) => {
+      if (closed) return;
+      closed = true;
+      if (dlg.open && typeof dlg.close === 'function') dlg.close();
+      dlg.remove();
+      resolve(ok ? Object.fromEntries(boxes.map(([key, box]) => [key, box.checked])) : null);
+    };
+    no.onclick = () => done(false);
+    yes.onclick = () => done(true);
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); done(false); });     // Esc
+    document.body.append(dlg);
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    yes.focus();
+  });
+  const importedText = (res) => {
+    const parts = [count(res.imported_memories || 0, 'recuerdo nuevo', 'recuerdos nuevos'),
+      count(res.imported_summaries || 0, 'resumen', 'resúmenes'),
+      count(res.imported_personalities || 0, 'personalidad propia', 'personalidades propias'),
+      count(res.imported_presets || 0, 'perfil de personaje', 'perfiles de personaje')].filter(Boolean);
+    const also = [res.profile_changed && 'el perfil es el de la mochila',
+      res.personality_changed && 'la personalidad elegida es la suya'].filter(Boolean);
+    return `Mochila importada: ${parts.length ? joinEs(parts) : 'no había nada nuevo'}${also.length ? `; ${joinEs(also)}` : ''}.`;
+  };
   if ($('backpack-import-btn') && $('backpack-file')) {
     $('backpack-import-btn').onclick = () => $('backpack-file').click();
     $('backpack-file').onchange = async (e) => {
       const f = e.target.files[0];
       e.target.value = '';
       if (!f) return;
+      let pack = null;
+      try { pack = readPack(JSON.parse(await f.text())); } catch { /* no es JSON */ }
+      if (!pack) { toast('Ese archivo no es una mochila de Companion.', true); return; }
       try {
-        const raw = JSON.parse(await f.text());
+        const choices = [];
+        const prof = profileChange(pack);
+        if (prof) choices.push({ key: 'profile', text: prof });
+        const pers = await personalityChange(pack);
+        if (pers) choices.push({ key: 'personality', text: pers });
+        const parts = [count(pack.memories.length, 'recuerdo', 'recuerdos'),
+          count(pack.summaries.length, 'resumen de conversaciones', 'resúmenes de conversaciones'),
+          count(pack.personality.custom.length, 'personalidad propia', 'personalidades propias'),
+          count(pack.presets.length, 'perfil de personaje', 'perfiles de personaje')].filter(Boolean);
+        if (!parts.length && !choices.length) { toast('Esa mochila no trae nada que añadir.'); return; }
+        const lines = [parts.length ? `Trae ${joinEs(parts)}. Se añade lo que no tengas ya, y no se borra nada.`
+          : 'No trae recuerdos ni personalidades.'];
+        if (choices.length) lines.push('Tu perfil y tu personalidad se quedan como están, salvo lo que marques:');
+        const pick = await askImport(lines, choices);
+        if (!pick) return;
         const res = await jfetch('/api/backpack', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...raw, merge: true }),
+          body: JSON.stringify(packBody(pack, !!pick.profile, !!pick.personality)),
         });
         await reloadAll();
-        toast(`Mochila importada (${res.imported_memories || 0} recuerdos nuevos).`);
+        toast(importedText(res));
       } catch (err) {
-        toast(err.message || 'Archivo de mochila no válido.', true);
+        toast(err.message || 'No se pudo importar la mochila.', true);
       }
     };
   }
 
   let pairUrlNow = '';
-  const pickPairUrl = (st) => (st && ((st.pair_urls && st.pair_urls[0]) || (st.urls && st.urls[0]) || st.url)) || '';
+  // Con varias IP (Wi-Fi y Tailscale, por ejemplo) se elige cuál enseñar; el código QR (28 nov 2026) es el de esa.
+  let pairIndex = 0;
+  let pairKey = '';
+  let pairVersion = 0;
+  const pickPairUrl = (st) => {
+    const list = (st && (st.pair_urls && st.pair_urls.length ? st.pair_urls : st.urls)) || [];
+    if (pairIndex >= list.length) pairIndex = 0;
+    return list[pairIndex] || (st && st.url) || '';
+  };
+  const TAILSCALE = /^https?:\/\/100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+  function showPairingQr(st) {
+    const box = $('pairing-qr-box');
+    const img = $('pairing-qr');
+    if (!box || !img) return;
+    const links = (st.enabled && st.listening && st.pair_urls) || [];
+    box.hidden = !links.length;
+    if (!links.length) { img.removeAttribute('src'); return; }
+    const key = links.join('|');                  // cambia con la IP o al renovar el enlace: hay que pedir otro
+    if (key !== pairKey) { pairKey = key; pairVersion += 1; }
+    img.src = `/api/pairing/qr.svg?i=${pairIndex}&v=${pairVersion}`;
+    const row = $('pairing-ip-row');
+    const sel = $('pairing-ip');
+    if (!row || !sel) return;
+    row.hidden = links.length < 2;
+    if (row.hidden) return;
+    sel.replaceChildren(...(st.urls || []).map((u, i) => Object.assign(document.createElement('option'), {
+      value: String(i), textContent: `${u.replace(/^https?:\/\//, '').replace(/:\d+$/, '')}${TAILSCALE.test(u) ? ' (Tailscale)' : ''}`,
+    })));
+    sel.value = String(pairIndex);
+    sel.onchange = () => { pairIndex = Number(sel.value) || 0; showPairing(st); };
+  }
   // Si escucha en la red (y en qué direcciones), si va cifrado, o por qué no pudo.
   const pairingText = (st) => {
     if (!st.enabled) return '';
@@ -421,7 +563,7 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
     pairUrlNow = pickPairUrl(st);
     if ($('pairing-box')) $('pairing-box').hidden = !st.enabled;
     if ($('pairing-url')) {
-      $('pairing-url').textContent = pairUrlNow;
+      $('pairing-url').textContent = pairUrlNow.replace(/#.*$/, '');      // la huella (#fp=…) se copia, pero no estorba a la vista
       $('pairing-url').hidden = !pairUrlNow;
     }
     if ($('pairing-state')) $('pairing-state').textContent = pairingText(st);
@@ -430,6 +572,7 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
       fp.textContent = st.enabled && st.fingerprint ? `Huella del certificado (SHA-256): ${st.fingerprint}` : '';
       fp.hidden = !fp.textContent;
     }
+    showPairingQr(st);
   }
   async function refreshPairing() {
     const sw = $('pairing-on');

@@ -233,13 +233,14 @@ impl MemoryStore {
         json!({ "items": items, "diary": diary, "can_undo": false })
     }
 
+    /// Recuerdos con `fact`, como la PC (hasta la 0.11.1 aquí era `content`, que la PC no leía).
     pub fn export_memories(&self) -> (Vec<Value>, Vec<Value>) {
         let d = self.data.lock().unwrap();
         let mems = d
             .memories
             .iter()
             .filter(|m| !is_private_fact(&m.fact))
-            .map(|m| json!({"content": m.fact, "pinned": m.pinned, "ts": m.ts}))
+            .map(|m| json!({"fact": m.fact, "pinned": m.pinned, "ts": m.ts}))
             .collect();
         let sums = d
             .summaries
@@ -249,11 +250,10 @@ impl MemoryStore {
         (mems, sums)
     }
 
-    pub fn import_memories(&self, memories: &[Value], merge: bool) -> usize {
+    /// Añade los recuerdos de una mochila que no estén ya. Nunca borra: hasta la 0.11.1, un `merge: false` en el
+    /// archivo vaciaba los recuerdos.
+    pub fn import_memories(&self, memories: &[Value]) -> usize {
         let mut d = self.data.lock().unwrap();
-        if !merge {
-            d.memories.clear();
-        }
         let mut added = 0usize;
         for m in memories {
             let content = m
@@ -290,6 +290,35 @@ impl MemoryStore {
             added += 1;
         }
         self.save(&d);
+        added
+    }
+
+    /// Añade los resúmenes de una mochila que no estén ya (mismo texto).
+    pub fn import_summaries(&self, summaries: &[Value]) -> usize {
+        let mut d = self.data.lock().unwrap();
+        let mut added = 0usize;
+        for s in summaries.iter().take(200) {
+            let text: String = s
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(900)
+                .collect();
+            if text.chars().count() <= 20
+                || is_private_fact(&text)
+                || d.summaries.iter().any(|x| x.text.trim() == text)
+            {
+                continue;
+            }
+            let ts = s.get("ts").and_then(|v| v.as_f64()).filter(|t| *t > 0.0).unwrap_or_else(now_secs);
+            d.summaries.push(StoredSummary { text, ts });
+            added += 1;
+        }
+        if added > 0 {
+            self.save(&d);
+        }
         added
     }
 
@@ -333,6 +362,29 @@ mod tests {
         let id = d["items"][0]["id"].as_u64().unwrap();
         assert!(store.update_memory(id, None, Some(true)));
         assert_eq!(store.diary("")["items"][0]["pinned"], json!(true));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn backpack_import_adds_without_wiping_and_reads_every_edition() {
+        let tmp = std::env::temp_dir().join(format!("companion_rust_store_{}", uuid::Uuid::new_v4()));
+        let _ = fs::create_dir_all(&tmp);
+        let store = MemoryStore::new(&tmp);
+        assert!(store.add_memory("Colecciona discos de vinilo"));
+        // `fact` (la PC) y `content` (el teléfono y Companion Live hasta la 0.11.1)
+        let mems = vec![
+            json!({"fact": "Le encanta el café de Colombia", "pinned": true}),
+            json!({"content": "Entrena para una maratón en marzo"}),
+            json!({"fact": "Colecciona discos de vinilo"}),
+        ];
+        assert_eq!(store.import_memories(&mems), 2);
+        assert_eq!(store.import_memories(&mems), 0);
+        let (exported, _) = store.export_memories();
+        assert_eq!(exported.len(), 3);
+        assert!(exported.iter().all(|m| m.get("fact").and_then(|v| v.as_str()).is_some()));
+        let sums = vec![json!({"text": "Hablaron de un viaje largo a la costa en verano", "ts": 2.0})];
+        assert_eq!(store.import_summaries(&sums), 1);
+        assert_eq!(store.import_summaries(&sums), 0);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

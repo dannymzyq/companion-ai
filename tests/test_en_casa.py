@@ -4,6 +4,7 @@ Antes, un equipo de la red que mandaba «Host: localhost» pasaba por esta misma
 ajustes y, con En Casa encendido, leía el token. Ahora lo decide la dirección de quien llama.
 """
 import asyncio
+import hashlib
 import socket
 import ssl
 import sys
@@ -107,6 +108,27 @@ class EnCasa(unittest.TestCase):
         self.assertEqual(pc.get("/api/backpack").status_code, 200)
         self.assertEqual(pc.get("/api/pairing").json().get("enabled"), True)
 
+    def test_el_codigo_qr_del_enlace_solo_en_la_pc(self):
+        """El enlace como código QR (28 nov 2026). Lleva la llave: solo lo pide esta PC, nunca un teléfono."""
+        from companion import qr
+        from tests.test_qr import read_back
+        self.turn_on()
+        pc = TestClient(server.app, base_url="http://127.0.0.1:8299", client=LOCAL)
+        self.assertEqual(pc.get("/api/pairing/qr.svg").status_code, 404)        # sin escuchar en la red, no hay
+        enlaces = [f"https://{PC_IP}:8299/?pair={TOKEN}", f"https://100.100.1.2:8299/?pair={TOKEN}"]
+        with mock.patch.object(pairing, "status", return_value={"pair_urls": enlaces}):
+            r = pc.get("/api/pairing/qr.svg")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers["content-type"], "image/svg+xml")
+            self.assertEqual(r.headers["cache-control"], "no-store")
+            self.assertEqual(r.text, qr.svg(enlaces[0]))
+            self.assertEqual(read_back(qr.encode(enlaces[1])), enlaces[1])
+            self.assertEqual(pc.get("/api/pairing/qr.svg", params={"i": 1}).text, qr.svg(enlaces[1]))
+            self.assertEqual(pc.get("/api/pairing/qr.svg", params={"i": 2}).status_code, 404)
+            tel = self.phone(headers={"Authorization": f"Bearer {TOKEN}"})
+            self.assertEqual(tel.get("/api/pairing/qr.svg").status_code, 403)
+            self.assertEqual(self.phone("localhost").get("/api/pairing/qr.svg").status_code, 400)
+
     def test_websocket_del_telefono_sin_acciones(self):
         self.turn_on()
         made = []
@@ -200,6 +222,32 @@ class Escucha(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_el_enlace_lleva_la_huella_del_certificado(self):
+        """Para que la app del teléfono compruebe que habla con esta PC (28 nov 2026): #fp= con el SHA-256 del
+        certificado, en el fragmento, que el navegador no manda al servidor. Sin https, no hay huella."""
+        port = free_port()
+        state.save(pairing={"enabled": True, "token": TOKEN})
+        self.addCleanup(state.save, pairing={"enabled": False, "token": ""})
+
+        async def run():
+            await pairing.start_lan(server.app, port, ips=["127.0.0.1"])
+            try:
+                st = pairing.status(port, include_secret=True)
+                cert, _ = pairing._tls_paths()
+                huella = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
+                self.assertEqual(st["pair_urls"], [f"https://127.0.0.1:{port}/?pair={TOKEN}#fp={huella}"])
+                self.assertEqual(st["fingerprint"].replace(":", ""), huella)
+            finally:
+                await pairing.stop_lan()
+            await pairing.start_lan(server.app, port, ips=["127.0.0.1"], tls=False)
+            try:
+                self.assertEqual(pairing.status(port, include_secret=True)["pair_urls"],
+                                 [f"http://127.0.0.1:{port}/?pair={TOKEN}"])
+            finally:
+                await pairing.stop_lan()
+
+        asyncio.run(run())
+
     def test_el_certificado_se_reutiliza_y_se_renueva(self):
         a = pairing.tls_cert(["127.0.0.1"])
         b = pairing.tls_cert(["127.0.0.1"])
@@ -241,6 +289,75 @@ class Escucha(unittest.TestCase):
             self.assertFalse(pairing.listening())
             self.assertIn("127.0.0.1", pairing._lan["error"])
             await pairing.stop_lan()
+
+        asyncio.run(run())
+
+
+class SigueLaIP(unittest.TestCase):
+    """Con En Casa encendido, la escucha sigue a las IP de la PC (28 nov 2026): antes, si el router le daba otra, había
+    que apagarlo y encenderlo. Las «IP de la red» son 127.0.0.1, para no despertar al cortafuegos."""
+
+    def setUp(self):
+        state.save(pairing={"enabled": True, "token": TOKEN})
+        self.ips = ["127.0.0.1"]
+        p = mock.patch.object(pairing, "local_ips", side_effect=lambda: list(self.ips))
+        p.start()
+        self.addCleanup(p.stop)
+        pairing._lan.update(wanted=[], tried=0.0)
+
+    def tearDown(self):
+        state.save(pairing={"enabled": False, "token": ""})
+
+    def test_reabre_la_escucha_cuando_cambian_las_ip(self):
+        port = free_port()
+
+        async def run():
+            try:
+                self.assertTrue(await pairing.follow_ips(server.app, port))     # arrancó sin escucha: la abre
+                self.assertTrue(pairing.listening())
+                task = pairing._lan["task"]
+                self.assertFalse(await pairing.follow_ips(server.app, port))    # mismas IP: no la toca
+                self.assertIs(pairing._lan["task"], task)
+                self.ips = []                                                   # se cae la red
+                self.assertTrue(await pairing.follow_ips(server.app, port))
+                self.assertFalse(pairing.listening())
+                self.assertFalse(await pairing.follow_ips(server.app, port))    # sin red no reintenta
+                self.ips = ["127.0.0.1"]                                        # vuelve
+                self.assertTrue(await pairing.follow_ips(server.app, port))
+                self.assertTrue(pairing.listening())
+                self.assertIsNot(pairing._lan["task"], task)
+            finally:
+                await pairing.stop_lan()
+
+        asyncio.run(run())
+
+    def test_apagado_no_abre_nada(self):
+        state.save(pairing={"enabled": False, "token": ""})
+
+        async def run():
+            self.assertFalse(await pairing.follow_ips(server.app, free_port()))
+            self.assertFalse(pairing.listening())
+
+        asyncio.run(run())
+
+    def test_si_no_pudo_abrirla_reintenta_sin_agobiar(self):
+        port = free_port()
+        busy = socket.socket()
+        busy.bind(("127.0.0.1", port))
+        busy.listen()
+
+        async def run():
+            try:
+                self.assertTrue(await pairing.follow_ips(server.app, port))     # el puerto está ocupado
+                self.assertFalse(pairing.listening())
+                self.assertFalse(await pairing.follow_ips(server.app, port))    # no reintenta enseguida
+                busy.close()
+                pairing._lan["tried"] -= pairing.RETRY_LAN                      # pasan 5 minutos
+                self.assertTrue(await pairing.follow_ips(server.app, port))
+                self.assertTrue(pairing.listening())
+            finally:
+                busy.close()
+                await pairing.stop_lan()
 
         asyncio.run(run())
 

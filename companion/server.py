@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import actions, config, focus, llm, mcp_client, models, mood, pairing, personality, profile, state, store, tts, voice_import, voz_proc
+from . import actions, config, focus, llm, mcp_client, models, mood, pairing, personality, profile, qr, state, store, tts, voice_import, voz_proc
 from .config import settings
 from .prompt import adult_active, load_persona
 from .session import Session, _open as open_sessions
@@ -100,7 +100,9 @@ async def lifespan(_: FastAPI):
     _background(llm.warm_local() if not settings.is_cloud else llm.unload_local())
     await asyncio.to_thread(voz_proc.sync)   # la voz completa corre en su propio proceso (voz/servidor.py)
     await _lan_sync()                        # Modo En Casa encendido de antes: vuelve a escuchar en la red
+    housekeeping = asyncio.create_task(_housekeeping())
     yield
+    housekeeping.cancel()
     await pairing.stop_lan()
     voz_proc.stop()
     await llm.unload_local()             # al cerrar con normalidad se libera la memoria de vídeo del modelo local
@@ -183,6 +185,26 @@ async def _lan_sync():
         await pairing.start_lan(app, settings.port)
     else:
         await pairing.stop_lan()
+
+
+async def _housekeeping(every: float = 60):
+    """Cada minuto, en segundo plano:
+    - la copia diaria de los recuerdos (store.backup; si falla, se reintenta a la hora, no a cada minuto);
+    - con En Casa encendido, que la escucha en la red siga a las IP de la PC (pairing.follow_ips)."""
+    next_backup = 0.0
+    while True:
+        await asyncio.sleep(every)
+        if time.monotonic() >= next_backup:
+            try:
+                await asyncio.to_thread(store.backup)
+            except Exception as e:  # noqa: BLE001
+                next_backup = time.monotonic() + 3600
+                log.warning("No pude hacer la copia de seguridad de los recuerdos (%s)", type(e).__name__)
+        if not WIDE:
+            try:
+                await pairing.follow_ips(app, settings.port)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Modo En Casa: no pude seguir el cambio de IP (%s)", type(e).__name__)
 
 
 async def _drop_paired():
@@ -1052,6 +1074,20 @@ async def get_pairing(request: Request):
 class PairingIn(BaseModel):
     enabled: bool
     rotate: bool = False
+
+
+@app.get("/api/pairing/qr.svg")
+async def pairing_qr(request: Request, i: int = 0):
+    """El enlace de En Casa como código QR (28 nov 2026): se escanea con la cámara del teléfono y se abre en su
+    navegador, sin copiar nada. Lleva la llave, así que solo lo ve esta misma PC (y PAIRED_BLOCKED lo cierra a los
+    teléfonos emparejados)."""
+    if not _is_local(request):
+        raise HTTPException(403, "El código del enlace solo se enseña en esta misma PC.")
+    urls = pairing.status(settings.port, include_secret=True, wide=WIDE).get("pair_urls") or []
+    if not 0 <= i < len(urls):
+        raise HTTPException(404, "Modo En Casa no está escuchando en la red.")
+    return Response(await asyncio.to_thread(qr.svg, urls[i]), media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/pairing", dependencies=[Depends(same_origin)])

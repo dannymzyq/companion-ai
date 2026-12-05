@@ -41,7 +41,20 @@ atajos, permisos), `pet.js` (mascota), `picker.html` (qué compartir), `mac.js` 
 - `scripts/pruebas/`: `_prueba.py` (servidor aislado en el 8201 con `data\prueba`) y las `prueba_*.py`;
   `maniqui_vrm.py` y `hoja_modelos.py` para el avatar.
 - `scripts/herramientas/`: voces (`importar_voces`, `grabar_muestras`, `recortar_muestras`, `generar_voces`,
-  `calibrar_pronunciacion`), animaciones (`convertir_animaciones`, `anim_bvh`), `vestir_vrm`, mediciones (`medir_*`).
+  `calibrar_pronunciacion`), animaciones (`convertir_animaciones`, `anim_bvh`), `vestir_vrm`, mediciones (`medir_*`),
+  `revisar_dependencias.py` (vulnerabilidades conocidas en los `.lock`, ver abajo).
+
+## Dependencias y vulnerabilidades
+
+`python scripts/herramientas/revisar_dependencias.py` busca en OSV las versiones fijadas de los cinco locks (el
+companion, la voz y Companion Live, en Windows y en el Mac). Solo manda el nombre y la versión de cada paquete. La CI
+lo pasa cada lunes y cuando cambia un lock (`.github/workflows/dependencias.yml`): si aparece una vulnerabilidad nueva,
+el trabajo falla y GitHub avisa por correo. Hay dos salidas:
+- **Actualizar el paquete**: con `fijar_versiones.ps1` después de probarlo.
+- **Aceptarla**: si no afecta, se apunta con su motivo en `scripts/herramientas/dependencias_aceptadas.txt`.
+
+Ahí están las de la voz que hoy no se pueden subir, porque F5-TTS 1.1.22 y PyTorch 2.12.1 fijan versiones: Pillow,
+filelock y setuptools. Hay que volver a mirarlas al actualizar cualquiera de los dos.
 
 ## Publicar una versión
 

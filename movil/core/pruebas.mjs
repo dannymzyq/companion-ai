@@ -366,5 +366,56 @@ await prueba('api móvil: Mochila del Compañero (sin secretos), Pomodoro y Pres
   assert.equal(pre.data.presets.length, 1);
 });
 
+const personalidad = await import('./personality.js');
+await prueba('api móvil: la mochila añade sin pisar el perfil ni la personalidad, y entiende la de la PC', async () => {
+  store.forgetAll();
+  await store.saveSettings({ profile: { name: 'Ana', birth_year: 1990, gender: 'mujer' }, personality: {}, presets: [] });
+  store.addMemory('Ana colecciona discos de vinilo');
+  const handle = createApi({
+    persona, voices: [{ id: 'mika', name: 'Mika', speaks: 'f', tts_voice: 'es-MX-DaliaNeural', default: true }],
+    keys: { groq: true, live: true }, can: { LIGHT_VOICE: false, LOCAL_BRAIN: false },
+    listos: { oido: false, cerebro: false, voz: false, silero: false }, started: Date.now() / 1000,
+    ttsAvailable: () => true, liveKey: () => 'live_key', revisar: async () => ({}),
+  });
+  const callApi = async (method, path, body = null) => {
+    const r = await handle(method, new URL(`https://app.local${path}`), body, async () => new Response('{}'));
+    return { status: r.status, data: await r.json() };
+  };
+  const antes = personalidad.activeId();
+  // Una mochila de la PC: la marca `format` (hasta la 0.11.1 el teléfono solo entendía `schema`) y un `merge: false`
+  // que antes vaciaba los recuerdos.
+  const dePC = {
+    format: 'companion-backpack-v1',
+    profile: { name: 'Leo', birth_year: 2001, gender: 'hombre' },
+    personality: { selected: 'c_otra1234', custom: [{ id: 'c_otra1234', name: 'Bromista', traits: { warmth: 0.8 } }] },
+    memories: [{ fact: 'A Leo le encanta el café de Colombia', pinned: true, ts: 1 }],
+    summaries: [{ text: 'Hablaron de un viaje largo a la costa en verano', ts: 2 }],
+    presets: [{ id: 'pr_otro1234', name: 'Noche', personality_id: 'c_otra1234' }],
+    merge: false,
+  };
+  const r1 = await callApi('POST', '/api/backpack', dePC);
+  assert.equal(r1.status, 200);
+  assert.deepEqual([r1.data.imported_memories, r1.data.imported_summaries, r1.data.imported_personalities,
+    r1.data.imported_presets], [1, 1, 1, 1]);
+  assert.equal(store.getSettings().profile.name, 'Ana');
+  assert.equal(personalidad.activeId(), antes);
+  assert.equal(store.exportMemories().memories.length, 2);
+  // Con permiso, su perfil y su personalidad (la copia de aquí, sin duplicarla)
+  const r2 = await callApi('POST', '/api/backpack', { ...dePC, use_profile: true, use_personality: true });
+  assert.equal(r2.data.imported_personalities, 0);
+  assert.equal(r2.data.imported_presets, 0);
+  assert.equal(store.getSettings().profile.name, 'Leo');
+  assert.equal(personalidad.active().name, 'Bromista');
+  const noche = store.getSettings().presets.find((p) => p.name === 'Noche');
+  assert.equal(noche.personality_id, personalidad.activeId());
+  // Y la que exporta la entienden todas las ediciones
+  const exp = await callApi('GET', '/api/backpack');
+  assert.equal(exp.data.format, 'companion-backpack-v1');
+  assert.ok(exp.data.memories.every((m) => m.fact));
+  assert.ok(exp.data.custom_personalities.some((c) => c.name === 'Bromista'));
+  const mala = await callApi('POST', '/api/backpack', { memories: [] });
+  assert.equal(mala.status, 400);
+});
+
 console.log(fallos ? `\n${fallos} pruebas fallaron` : '\nTodas bien');
 process.exit(fallos ? 1 : 0);

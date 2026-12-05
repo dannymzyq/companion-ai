@@ -22,6 +22,10 @@ jobs:
           uv venv --python 3.13 "$RUNNER_TEMP/venv"
           uv pip install --python "$RUNNER_TEMP/venv/bin/python" -r requirements-mac.lock
 
+      # zbarimg lee los códigos QR del companion (tests/test_qr.py) con un lector que no es el nuestro.
+      - name: Instalar zbarimg
+        run: sudo apt-get install -y --no-install-recommends zbar-tools
+
       - name: Pruebas unitarias (Python)
         run: |
           "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s tests -t .

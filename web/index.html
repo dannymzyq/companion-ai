@@ -778,13 +778,20 @@
               </label>
               <div id="pairing-box" class="set" hidden>
                 <p class="note" id="pairing-state"></p>
+                <div class="pair-qr" id="pairing-qr-box" hidden>
+                  <img id="pairing-qr" alt="Código QR con el enlace de Modo En Casa" width="200" height="200">
+                  <div>
+                    <p class="note"><b>Escanéalo con la cámara del teléfono</b>, conectado a la misma Wi-Fi: se abre en su navegador, sin copiar nada.</p>
+                    <label class="pair-ip" id="pairing-ip-row" hidden>Red <select id="pairing-ip"></select></label>
+                  </div>
+                </div>
                 <code id="pairing-url" class="pair-code"></code>
                 <p class="note" id="pairing-fp" hidden></p>
                 <div class="buttons buttons-inline">
                   <button type="button" id="pairing-copy" class="mini primary-mini">Copiar enlace</button>
                   <button type="button" id="pairing-rotate" class="mini">Renovar enlace</button>
                 </div>
-                <p class="note">El enlace es la llave: no lo compartas. La conexión va cifrada con un certificado propio de esta PC, así que la primera vez el teléfono avisará de que no es de confianza: si la huella que enseña coincide con la de aquí, continúa. Windows puede pedir permiso para usar la red: acéptalo solo para redes privadas.</p>
+                <p class="note">El enlace (y su código) es la llave: no lo compartas. La conexión va cifrada con un certificado propio de esta PC, así que la primera vez el teléfono avisará de que no es de confianza: si la huella que enseña coincide con la de aquí, continúa. Windows puede pedir permiso para usar la red: acéptalo solo para redes privadas.</p>
               </div>
             </div>
           </section>

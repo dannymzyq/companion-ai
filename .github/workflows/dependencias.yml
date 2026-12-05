@@ -1,0 +1,29 @@
+# Vulnerabilidades conocidas en las versiones fijadas (OSV): cada lunes, al cambiar un lock y a mano. Si aparece una
+# nueva, el trabajo falla y GitHub avisa por correo. Las aceptadas, con su motivo, están en
+# scripts/herramientas/dependencias_aceptadas.txt. Solo usa la biblioteca estándar de Python: no instala nada.
+name: Dependencias
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "requirements*.lock"
+      - "voz/requirements*.lock"
+      - "rust-live/Cargo.lock"
+      - "scripts/herramientas/revisar_dependencias.py"
+      - "scripts/herramientas/dependencias_aceptadas.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buscar vulnerabilidades conocidas
+        run: python3 scripts/herramientas/revisar_dependencias.py

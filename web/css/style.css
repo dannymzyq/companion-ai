@@ -591,6 +591,27 @@ body:has(#text-form:not([hidden])) #asks { bottom: 166px; }
   border: 1px dashed rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); transition: background 0.15s, border-color 0.15s;
 }
 .ghost:hover { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.34); }
+/* Modo En Casa: el código QR del enlace, en blanco y negro aunque la interfaz sea oscura (si no, no se lee) */
+.pair-qr { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+.pair-qr img { width: 200px; height: 200px; flex: none; border-radius: 10px; background: #fff; }
+.pair-qr .note { margin: 0; }
+.pair-ip { display: inline-flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 0.82rem; color: var(--dim); }
+@media (max-width: 560px) { .pair-qr { flex-direction: column; align-items: flex-start; } }
+
+/* Diálogo propio para preguntar con casillas (importar la mochila): el confirm() del navegador no sale en el iPhone */
+dialog.ask {
+  width: min(460px, calc(100vw - 32px)); padding: 20px 22px; border-radius: 18px; color: var(--ink);
+  background: var(--surface-strong); border: 1px solid var(--line); box-shadow: var(--specular), 0 24px 70px rgba(0, 0, 0, 0.62);
+}
+dialog.ask[open]:not(:modal) { position: fixed; inset: 0; margin: auto; z-index: 20; }
+dialog.ask::backdrop { background: rgba(4, 4, 8, 0.6); }
+dialog.ask h3 { margin: 0 0 10px; font-size: 1rem; font-weight: 650; }
+dialog.ask p { margin: 0 0 10px; color: var(--dim); font-size: 0.88rem; line-height: 1.45; }
+dialog.ask label { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; font-size: 0.88rem; line-height: 1.4; cursor: pointer; }
+dialog.ask label input { margin-top: 3px; flex: none; accent-color: var(--accent); }
+dialog.ask .ask-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+dialog.ask .ask-actions .ghost { width: auto; margin: 0; padding: 10px 18px; border-style: solid; }
+dialog.ask .ask-actions .primary { padding: 10px 22px; }
 .voice-form { margin-top: 12px; padding: 15px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.035); }
 .voice-form p.ob-info { margin: 0 0 4px; }
 .voice-form input[type="file"] { font: inherit; font-size: 0.84rem; color: var(--dim); }

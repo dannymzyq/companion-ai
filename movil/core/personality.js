@@ -80,7 +80,8 @@ export async function select(pid) {
   await store.saveSettings({ personality: { ...saved(), active: pid } });
 }
 
-export async function saveCustom(raw) {
+// Con `activate: false` (al importar una mochila) la personalidad elegida no cambia.
+export async function saveCustom(raw, { activate = true } = {}) {
   const data = clean(raw);
   const s = saved();
   let list = (s.custom || []).filter((c) => c && typeof c === 'object');
@@ -93,7 +94,7 @@ export async function saveCustom(raw) {
     pid = 'c_' + [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
     list.push({ ...data, id: pid, from: find(base) ? base : '' });
   }
-  await store.saveSettings({ personality: { ...s, custom: list, active: pid } });
+  await store.saveSettings({ personality: { ...s, custom: list, ...(activate ? { active: pid } : {}) } });
   return find(pid);
 }
 

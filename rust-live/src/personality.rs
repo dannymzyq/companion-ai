@@ -259,7 +259,9 @@ pub fn select(cfg: &AppConfig, pid: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn save_custom(cfg: &AppConfig, raw: &Value) -> Result<Value, String> {
+/// Crea o cambia una personalidad propia y la deja elegida; con `activate = false` (al importar una mochila) la
+/// elegida no cambia.
+pub fn save_custom(cfg: &AppConfig, raw: &Value, activate: bool) -> Result<Value, String> {
     let data = clean_personality(raw, false)?;
     let existing = custom_list(cfg);
     let mut items: Vec<Value> = existing;
@@ -315,7 +317,9 @@ pub fn save_custom(cfg: &AppConfig, raw: &Value) -> Result<Value, String> {
             .cloned()
             .unwrap_or_default();
         p.insert("custom".into(), Value::Array(items));
-        p.insert("active".into(), json!(final_id));
+        if activate {
+            p.insert("active".into(), json!(final_id));
+        }
         obj.insert("personality".into(), Value::Object(p));
     });
 

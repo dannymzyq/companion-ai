@@ -130,8 +130,9 @@ def select(pid: str):
     state.save(personality={**_saved(), "active": pid})
 
 
-def save_custom(raw: dict) -> dict:
-    """Crea (sin `id`) o cambia (con el `id` de una propia) una personalidad propia y la deja elegida.
+def save_custom(raw: dict, *, activate: bool = True) -> dict:
+    """Crea (sin `id`) o cambia (con el `id` de una propia) una personalidad propia y la deja elegida (con
+    `activate=False`, como al importar una mochila, la elegida no cambia).
     Personalizar una incluida crea una copia propia (`from`): la incluida no cambia."""
     data = clean(raw)
     saved = _saved()
@@ -145,7 +146,7 @@ def save_custom(raw: dict) -> dict:
         base = str(raw.get("from") or (pid if find(pid) else ""))
         pid = "c_" + secrets.token_hex(4)
         items.append({**data, "id": pid, "from": base if find(base) else ""})
-    state.save(personality={**saved, "custom": items, "active": pid})
+    state.save(personality={**saved, "custom": items, **({"active": pid} if activate else {})})
     return find(pid)
 
 

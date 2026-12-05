@@ -4,6 +4,31 @@ Cada versión se publica como un Release en GitHub con su instalador (`Companion
 nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica la etiqueta (`git tag vX.Y.Z` y
 `git push origin vX.Y.Z`); GitHub Actions crea el instalador y el Release.
 
+## 0.11.2 — sin publicar
+
+- **La Mochila añade sin pisar nada**:
+  - Antes de importar dice qué trae. Si tiene otro perfil (nombre y año de nacimiento, que decide los temas +18) u otra
+    personalidad elegida, pregunta si quieres usarlos; si no los marcas, se quedan los tuyos. Antes se cambiaban sin
+    preguntar.
+  - Añade recuerdos, resúmenes, personalidades propias y perfiles de personaje que no tengas, y no borra ni sustituye
+    ninguno. Antes, en el teléfono y en Companion Live, una mochila podía vaciar los recuerdos o cambiar todos los
+    perfiles de personaje.
+  - Pasa de verdad de una edición a otra: la del teléfono o Companion Live ya entra en la PC, y al revés.
+- **Copia de seguridad diaria de los recuerdos** en `data\copias`, con las de la última semana. «Olvidar todo» las
+  borra también. La guía de instalación explica cómo recuperar una.
+- **Modo En Casa con código QR**: Ajustes › Estado enseña un código con el enlace. Lo escaneas con la cámara del
+  teléfono y se abre en su navegador, sin copiar ni pegar nada. Si la PC tiene varias redes, eliges cuál.
+  - El código lleva también la huella del certificado de la PC. Así la app del teléfono puede comprobar que habla con
+    tu PC y abrir En Casa dentro de la app, sin el aviso del certificado.
+- **Modo En Casa sigue a la PC si cambia de IP**: vuelve a abrir la escucha en la nueva en menos de un minuto, sin
+  apagarlo y encenderlo.
+- **Companion Live guarda el año de nacimiento** de la bienvenida (antes lo perdía) y lo comprueba como la PC.
+- **Dependencias**:
+  - `setuptools` 81.0.0 en la voz y `cookie` 0.18.3 en Companion Live.
+  - Una revisión semanal en la CI avisa si sale una vulnerabilidad nueva en alguna versión fijada.
+  - Pillow y filelock de la voz no se pueden subir hasta actualizar F5-TTS. Sus fallos no afectan a la voz: está
+    explicado en `scripts/herramientas/dependencias_aceptadas.txt`.
+
 ## 0.11.1 — 2026-11-27
 
 - **Modo En Casa seguro, y ahora funciona**:

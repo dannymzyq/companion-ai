@@ -500,6 +500,7 @@ def morning_briefing() -> bool:
 
 
 VALID_ACCESSORIES = {"glasses", "headphones", "mug", "sleepcap"}
+MAX_PRESETS = 24
 
 
 def list_presets() -> list[dict]:
@@ -529,7 +530,7 @@ def save_preset(body: dict) -> dict:
     }
     cur = [p for p in cur if p["id"] != pid]
     cur.append(preset)
-    state.save(char_presets=cur[-24:])
+    state.save(char_presets=cur[-MAX_PRESETS:])
     return preset
 
 

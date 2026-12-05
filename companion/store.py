@@ -466,6 +466,7 @@ def delete_memory(fact: str):
 
 
 def forget_all():
+    """Borra el historial y los recuerdos, y también sus copias de seguridad: borrar todo no se puede deshacer."""
     with _lock:
         _db.executescript(
             "DELETE FROM messages; DELETE FROM memories; DELETE FROM summaries; "
@@ -481,3 +482,49 @@ def forget_all():
             _db.execute("VACUUM")
         except sqlite3.Error:
             pass
+    for copy in _backups():
+        copy.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------- copias de seguridad (28 nov 2026)
+# Antes la única copia era la de deshacer la limpieza de recuerdos, dentro del mismo companion.db: si el archivo se
+# estropeaba, se perdía todo. Ahora hay una al día en data/copias, y se guardan las de la última semana.
+BACKUP_DIR = settings.data_dir / "copias"
+BACKUP_KEEP = 7
+BACKUP_EVERY = 20 * 3600         # «una al día» aunque el companion se abra cada día a una hora distinta
+_BACKUP_NAME = "companion-%Y%m%d-%H%M%S.db"
+
+
+def _backups() -> list:
+    """Las copias, de la más antigua a la más nueva (el nombre lleva la fecha)."""
+    return sorted(BACKUP_DIR.glob("companion-*.db")) if BACKUP_DIR.is_dir() else []
+
+
+def backup(*, now: float | None = None, force: bool = False):
+    """Copia companion.db en data/copias si la última tiene más de 20 horas, y deja las 7 más nuevas. Usa la copia en
+    línea de SQLite desde una conexión aparte: sale entera y coherente aunque la base esté en uso, sin frenar al resto
+    del companion. Devuelve la ruta de la copia nueva, o None si no tocaba."""
+    now = time.time() if now is None else now
+    copies = _backups()
+    if copies and not force:
+        try:
+            last = time.mktime(time.strptime(copies[-1].name, _BACKUP_NAME))
+        except ValueError:
+            last = copies[-1].stat().st_mtime
+        if now - last < BACKUP_EVERY:
+            return None
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    dest = BACKUP_DIR / time.strftime(_BACKUP_NAME, time.localtime(now))
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    src = sqlite3.connect(settings.data_dir / "companion.db", timeout=10)
+    out = sqlite3.connect(tmp)
+    try:
+        src.backup(out)
+    finally:
+        out.close()
+        src.close()
+    tmp.replace(dest)                    # a medias no queda nunca una copia con el nombre bueno
+    for old in _backups()[:-BACKUP_KEEP]:
+        old.unlink(missing_ok=True)
+    return dest

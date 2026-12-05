@@ -34,17 +34,20 @@ CGNAT = ipaddress.ip_network("100.64.0.0/10")      # Tailscale y otras VPN de ma
 
 
 def export_backpack() -> dict:
-    """Exporta perfil público, personalidades propias, recuerdos (con fijados), resúmenes y presets. Cero claves."""
+    """Exporta perfil público, personalidades propias, recuerdos (con fijados), resúmenes y presets. Cero claves.
+    Lleva las dos marcas del formato: `format` (la de la PC) y `schema` (la que buscan el teléfono y Companion Live
+    hasta la 0.11.1), para que la mochila pase de una edición a otra."""
     items = store.memory_items(limit=500)
     sums = store.summaries(limit=200)
     pers = state.load().get("personality") or {}
     return {
         "format": BACKPACK_FORMAT,
+        "schema": BACKPACK_FORMAT,
         "exported_at": time.time(),
         "profile": profile.get(),
         "morning_briefing": profile.morning_briefing(),
         "personality": {
-            "selected": pers.get("selected") or personality.active_id(),
+            "selected": personality.active_id(),
             "custom": list((pers.get("custom") or {}).values()) if isinstance(pers.get("custom"), dict) else list(pers.get("custom") or []),
         },
         "memories": [{"fact": it["fact"], "ts": it["ts"], "pinned": it["pinned"]} for it in items],
@@ -53,57 +56,127 @@ def export_backpack() -> dict:
     }
 
 
-def import_backpack(data: dict) -> dict:
-    """Importa y fusiona una mochila sin tocar claves ni borrar lo que el usuario ya tenía."""
-    if not isinstance(data, dict) or data.get("format") != BACKPACK_FORMAT:
-        raise ValueError("El archivo no es una mochila válida de Companion.")
-    added_mem = 0
-    added_sum = 0
-    prof = data.get("profile")
-    if isinstance(prof, dict) and prof.get("name") and prof.get("birth_year"):
+def is_backpack(data) -> bool:
+    """¿Es una mochila de alguna edición? La PC la marca con `format`; el teléfono y Companion Live, con `schema`."""
+    return isinstance(data, dict) and BACKPACK_FORMAT in (data.get("format"), data.get("schema"))
+
+
+def _backpack_personality(data: dict) -> tuple[str, list[dict]]:
+    """La personalidad elegida y las propias, con la forma de la PC (`personality: {selected, custom}`) o con la del
+    teléfono y Companion Live (`personality_id`, `custom_personalities`)."""
+    pers = data.get("personality") if isinstance(data.get("personality"), dict) else {}
+    selected = pers.get("selected") or data.get("personality_id") or ""
+    custom = pers.get("custom")
+    if isinstance(custom, dict):
+        custom = list(custom.values())
+    if not isinstance(custom, list):
+        custom = data.get("custom_personalities") if isinstance(data.get("custom_personalities"), list) else []
+    return (selected if isinstance(selected, str) else ""), [c for c in custom if isinstance(c, dict)][:personality.MAX_CUSTOM]
+
+
+def _import_personalities(customs: list[dict]) -> tuple[int, dict[str, str]]:
+    """Añade las personalidades propias que no estén ya (con el mismo contenido) sin cambiar la elegida. Devuelve
+    cuántas añadió y qué id de aquí corresponde a cada id de la mochila."""
+    here = [(p["id"], personality.clean(p, partial=True)) for p in personality.custom()]
+    mapping: dict[str, str] = {}
+    added = 0
+    for raw in customs:
         try:
-            state.save(profile=profile.clean_profile(prof))
+            data = personality.clean(raw)
         except ValueError:
-            pass
-    if isinstance(data.get("morning_briefing"), bool):
-        state.save(morning_briefing=bool(data["morning_briefing"]))
-    pers = data.get("personality")
-    if isinstance(pers, dict):
-        for custom in pers.get("custom") or ():
-            if isinstance(custom, dict) and custom.get("name"):
-                try:
-                    personality.save_custom(custom)
-                except ValueError:
-                    continue
-        sel = pers.get("selected")
-        if isinstance(sel, str) and sel:
+            continue
+        pid = next((cid for cid, cdata in here if cdata == data), None)
+        if pid is None:
             try:
-                personality.select(sel)
+                pid = personality.save_custom({**raw, "id": ""}, activate=False)["id"]
+            except ValueError:                       # ya hay MAX_CUSTOM propias
+                break
+            here.append((pid, data))
+            added += 1
+        if raw.get("id"):
+            mapping[str(raw["id"])] = pid
+    return added, mapping
+
+
+def _import_presets(presets: list, mapping: dict[str, str]) -> int:
+    """Añade los perfiles de personaje que no estén ya (mismo id o mismo nombre) mientras quede sitio: nunca sustituye
+    ni deja fuera los de aquí."""
+    here = profile.list_presets()
+    ids = {p["id"] for p in here}
+    names = {str(p.get("name") or "").strip().lower() for p in here}
+    added = 0
+    for p in presets:
+        if len(ids) >= profile.MAX_PRESETS:
+            break
+        name = str(p.get("name") or "").strip() if isinstance(p, dict) else ""
+        if not name or str(p.get("id") or "") in ids or name.lower() in names:
+            continue
+        pers_id = str(p.get("personality_id") or "")
+        try:
+            made = profile.save_preset({**p, "personality_id": mapping.get(pers_id, pers_id)})
+        except ValueError:
+            continue
+        ids.add(made["id"])
+        names.add(made["name"].lower())
+        added += 1
+    return added
+
+
+def import_backpack(data: dict) -> dict:
+    """Añade a lo que ya hay lo que trae una mochila de cualquier edición (PC, Mac, teléfono o Companion Live):
+    recuerdos, resúmenes, personalidades propias y perfiles de personaje. Nunca borra nada ni toca las claves.
+    Lo que es una elección de la persona solo cambia si la interfaz lo pide, después de preguntárselo:
+    - `use_profile`: el perfil (nombre, año de nacimiento, que decide los temas +18, y cómo hablarle) y el resumen
+      de la mañana;
+    - `use_personality`: la personalidad elegida."""
+    if not is_backpack(data):
+        raise ValueError("El archivo no es una mochila válida de Companion.")
+    profile_changed = personality_changed = False
+    if data.get("use_profile") is True:
+        prof = data.get("profile")
+        if isinstance(prof, dict):
+            try:
+                state.save(profile=profile.clean_profile(prof))
+                profile_changed = True
             except ValueError:
                 pass
-    for m in (data.get("memories") or ())[:500]:
-        fact = str(m.get("fact") if isinstance(m, dict) else m or "").strip()
-        pinned = bool(m.get("pinned")) if isinstance(m, dict) else False
-        if 8 <= len(fact) <= 200 and not is_private_fact(fact):
-            if store.add_memory(fact, pinned=pinned):
-                added_mem += 1
+        if isinstance(data.get("morning_briefing"), bool):
+            state.save(morning_briefing=data["morning_briefing"])
+    selected, customs = _backpack_personality(data)
+    added_pers, mapping = _import_personalities(customs)
+    if data.get("use_personality") is True and selected:
+        try:
+            personality.select(mapping.get(selected, selected))
+            personality_changed = True
+        except ValueError:
+            pass
+    added_mem = 0
+    for m in (data.get("memories") if isinstance(data.get("memories"), list) else [])[:500]:
+        if isinstance(m, dict):                    # la PC lo llama `fact`; el teléfono y Companion Live, `content`
+            fact, pinned = str(m.get("fact") or m.get("content") or "").strip(), bool(m.get("pinned"))
+        else:
+            fact, pinned = str(m or "").strip(), False
+        if 8 <= len(fact) <= 200 and not is_private_fact(fact) and store.add_memory(fact, pinned=pinned):
+            added_mem += 1
+    added_sum = 0
     existing_sums = {t.strip() for t, _ in store.summaries(limit=500)}
-    for s in (data.get("summaries") or ())[:200]:
-        if isinstance(s, dict):
-            txt = str(s.get("text") or "").strip()[:900]
-            ts = float(s.get("ts") or time.time())
-            if len(txt) > 20 and txt not in existing_sums and not is_private_fact(txt):
-                store.add_summary(txt, 0, 0, ts)
-                existing_sums.add(txt)
-                added_sum += 1
-    for p in (data.get("presets") or ())[:30]:
-        if isinstance(p, dict) and p.get("name"):
-            try:
-                profile.save_preset(p)
-            except ValueError:
-                continue
+    for s in (data.get("summaries") if isinstance(data.get("summaries"), list) else [])[:200]:
+        if not isinstance(s, dict):
+            continue
+        txt = str(s.get("text") or "").strip()[:900]
+        try:
+            ts = float(s.get("ts") or 0) or time.time()
+        except (TypeError, ValueError):
+            ts = time.time()
+        if len(txt) > 20 and txt not in existing_sums and not is_private_fact(txt):
+            store.add_summary(txt, 0, 0, ts)
+            existing_sums.add(txt)
+            added_sum += 1
+    added_presets = _import_presets((data.get("presets") if isinstance(data.get("presets"), list) else [])[:30], mapping)
     profile.apply()
-    return {"ok": True, "imported_memories": added_mem, "imported_summaries": added_sum}
+    return {"ok": True, "imported_memories": added_mem, "imported_summaries": added_sum,
+            "imported_personalities": added_pers, "imported_presets": added_presets,
+            "profile_changed": profile_changed, "personality_changed": personality_changed}
 
 
 # ---------------------------------------------------------------- Modo «En Casa» (LAN Pairing)
@@ -171,7 +244,11 @@ def status(port: int, *, include_secret: bool = False, wide: bool = False) -> di
     }
     if include_secret and on and urls:
         out["token"] = c["token"]
-        out["pair_urls"] = [f"{u}/?pair={c['token']}" for u in urls]
+        # La huella del certificado va en el fragmento (#fp=…, 28 nov 2026): el navegador no la manda al servidor y no
+        # la usa; la app del teléfono la compara con el certificado que recibe para abrir En Casa dentro de la app sin
+        # el aviso de «no es de confianza» (y sin conectar si no coincide).
+        fp = f"#fp={out['fingerprint'].replace(':', '')}" if out["fingerprint"] else ""
+        out["pair_urls"] = [f"{u}/?pair={c['token']}{fp}" for u in urls]
     return out
 
 
@@ -275,7 +352,10 @@ def tls_cert(ips: list[str]) -> dict | None:
 # ---------------------------------------------------------------- escucha en la red (solo con En Casa encendido)
 # Un segundo servidor uvicorn en el mismo proceso y el mismo bucle, atado a las IP privadas de la PC. El principal sigue
 # en 127.0.0.1: con En Casa apagado no hay nada escuchando en la red (ni aviso del cortafuegos de Windows).
-_lan: dict = {"server": None, "task": None, "ips": [], "error": "", "secure": False, "fingerprint": ""}
+# `wanted`: las IP en las que se intentó abrir (para notar si cambian); `tried`: cuándo (para reintentar sin agobiar).
+_lan: dict = {"server": None, "task": None, "ips": [], "error": "", "secure": False, "fingerprint": "",
+              "wanted": [], "tried": 0.0}
+RETRY_LAN = 300          # si la escucha no está abierta, se reintenta como mucho cada 5 minutos
 
 
 class _LanServer(uvicorn.Server):
@@ -311,6 +391,7 @@ async def start_lan(app, port: int, ips: list[str] | None = None, *, tls: bool =
     if _lan["task"] and not _lan["task"].done():
         return
     ips = local_ips() if ips is None else ips
+    _lan.update(wanted=sorted(ips), tried=time.monotonic())
     socks, bound, failed = [], [], []
     for ip in ips:
         try:
@@ -376,3 +457,21 @@ async def stop_lan() -> None:
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
     _lan.update(server=None, task=None, ips=[], secure=False, fingerprint="")
+
+
+async def follow_ips(app, port: int) -> bool:
+    """Con En Casa encendido, la escucha sigue a las IP de la PC (28 nov 2026; antes había que apagarlo y encenderlo):
+    - si cambian (otra red, o el router le dio otra), se vuelve a abrir en las de ahora;
+    - si no está abierta (arrancó sin red, o se cerró sola), se reintenta como mucho cada `RETRY_LAN` segundos.
+    Devuelve si la volvió a abrir. La llama cada minuto el servidor (server._housekeeping)."""
+    if not enabled():
+        return False
+    now = sorted(local_ips())
+    changed = now != _lan["wanted"]
+    retry = bool(now) and not listening() and time.monotonic() - _lan["tried"] >= RETRY_LAN
+    if not (changed or retry):
+        return False
+    log.info("Modo En Casa: %s; vuelvo a abrir la escucha", "cambiaron las IP de la PC" if changed else "reintento")
+    await stop_lan()
+    await start_lan(app, port, now)
+    return True

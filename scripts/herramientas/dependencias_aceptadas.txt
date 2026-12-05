@@ -1,0 +1,9 @@
+# Vulnerabilidades conocidas que se aceptan, con su motivo (scripts/herramientas/revisar_dependencias.py).
+# Una por línea: el id de OSV, o «paquete==versión» para todas las de esa versión. Estas últimas vuelven a salir en
+# cuanto cambia la versión. Revísalas al actualizar F5-TTS o PyTorch, y quítalas cuando ya se pueda subir el paquete.
+#
+# La voz completa (voz/requirements*.lock), revisada el 28 nov 2026:
+pillow==12.3.0  F5-TTS 1.1.22 fija gradio 6.31.0, que pide pillow<13. La voz solo carga Pillow porque matplotlib lo usa para guardar gráficas: nunca abre imágenes de fuera, y los fallos están en leer o escribir imágenes preparadas.
+filelock==3.32.7  cached-path (lo trae F5-TTS) pide filelock<4 en todas sus versiones. Los fallos necesitan a otro usuario de la misma PC tocando los archivos de bloqueo.
+setuptools==81.0.0  PyTorch 2.12.1 pide setuptools<82 (81.0.0 ya corrige CVE-2025-47273). Lo que queda afecta a crear sdist en macOS y a instalar ruedas antiguas, y la voz no carga setuptools.
+torch==2.12.1  (solo el lock del Mac; en Windows lo fija instalar.ps1) CVE-2025-3000 corrompe memoria con torch.jit.script sobre código preparado: la voz no compila código de nadie. Subir a 2.13 es cambiar de PyTorch y de CUDA: se prueba aparte.

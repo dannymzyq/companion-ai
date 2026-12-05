@@ -198,6 +198,7 @@ archivo, así que normalmente no hace falta tocarlo. Lo más útil:
 | «solo se permite un uso de cada dirección de socket» (error 10048) | Otro programa usaba el puerto 8200. El instalador y el arranque ya eligen uno libre y lo guardan en `.env` (`PORT=8202`, por ejemplo); en versiones anteriores, pon tú esa línea en `.env` |
 | Se cerró solo y al volver a abrirlo no sé por qué | El registro de la vez anterior queda en `data\companion.1.log` (y `.2`, `.3`) |
 | Algo quedó a medias en la instalación | Vuelve a abrir `Instalar.bat` y pulsa Instalar: retoma donde se quedó. El detalle está en `data\instalacion.log` |
+| Se estropeó la memoria, o quieres volver a la de hace unos días | Cierra el companion. En `data\copias` hay una copia por día de la última semana (`companion-AAAAMMDD-HHMMSS.db`). Borra `data\companion.db-wal` y `data\companion.db-shm`, y copia la que quieras encima de `data\companion.db` |
 | Doble clic en `Instalar.bat` y no aparece nada | Windows puede tardar unos segundos la primera vez. Si sigue sin abrirse, ejecuta `powershell -ExecutionPolicy Bypass -File scripts\instalacion\ventana_instalar.ps1` en una terminal para ver el error |
 
 ## 6. Actualizar y desinstalar

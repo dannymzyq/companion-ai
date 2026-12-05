@@ -318,31 +318,76 @@ export function createApi(core) {
     'DELETE /api/memory': () => { store.forgetAll(); mood.reset(); return { ok: true }; },
     'POST /api/memory/forget': (b) => { store.deleteMemory(String(b.fact || '')); return memory(); },
     'GET /api/reminders': () => ({ reminders: [] }),
+    // La mochila pasa de una edición a otra (28 nov 2026): lleva las dos marcas del formato (`format`, la de la PC, y
+    // `schema`) y las personalidades propias.
     'GET /api/backpack': () => {
       const { memories: mems, summaries: sums } = store.exportMemories();
+      const custom = personality.custom().map(({ builtin, ...c }) => c);
       return {
+        format: 'companion-backpack-v1',
         schema: 'companion-backpack-v1',
         exported_at: new Date().toISOString(),
         character: character(),
         profile: profile(),
         personality_id: (personality.active() || {}).id || 'confianza',
+        custom_personalities: custom,
         presets: Array.isArray(S().presets) ? S().presets : [],
         memories: mems,
         summaries: sums,
       };
     },
+    // Importar añade sin borrar ni sustituir nada. El perfil (con el año de nacimiento, que decide los temas +18) y la
+    // personalidad elegida solo cambian si la interfaz lo pide después de preguntar (`use_profile`, `use_personality`).
     'POST /api/backpack': async (b) => {
-      if (!b || b.schema !== 'companion-backpack-v1') throw new HttpError(400, 'Formato de mochila no reconocido.');
+      if (!b || ![b.format, b.schema].includes('companion-backpack-v1')) throw new HttpError(400, 'Formato de mochila no reconocido.');
       const changes = {};
-      if (b.profile && b.profile.name) {
-        try { changes.profile = cleanProfile(b.profile); } catch { /* perfil incompleto opcional */ }
+      let profileChanged = false;
+      if (b.use_profile === true && b.profile && b.profile.name) {
+        try { changes.profile = cleanProfile(b.profile); profileChanged = true; } catch { /* perfil no válido: se queda el de aquí */ }
       }
-      if (Array.isArray(b.presets)) changes.presets = b.presets.slice(0, 24);
+      // Personalidades propias que no estén ya (mismo contenido), sin cambiar la elegida; `mapping` dice qué id de aquí
+      // corresponde a cada id de la mochila.
+      const pers = b.personality && typeof b.personality === 'object' ? b.personality : {};
+      const customs = (Array.isArray(pers.custom) ? pers.custom : Array.isArray(b.custom_personalities) ? b.custom_personalities : [])
+        .filter((c) => c && typeof c === 'object').slice(0, personality.MAX_CUSTOM);
+      const here = personality.custom().map((c) => [c.id, JSON.stringify(personality.clean(c, true))]);
+      const mapping = {};
+      let addedPersonalities = 0;
+      for (const raw of customs) {
+        let key;
+        try { key = JSON.stringify(personality.clean(raw)); } catch { continue; }
+        let pid = (here.find(([, k]) => k === key) || [])[0];
+        if (!pid) {
+          try { pid = (await personality.saveCustom({ ...raw, id: '' }, { activate: false })).id; } catch { break; }   // ya hay 30
+          here.push([pid, key]);
+          addedPersonalities += 1;
+        }
+        if (raw.id) mapping[String(raw.id)] = pid;
+      }
+      // Perfiles de personaje que no estén ya (mismo id o nombre), hasta 24: nunca se quita ninguno de los de aquí.
+      const presets = Array.isArray(S().presets) ? [...S().presets] : [];
+      let addedPresets = 0;
+      for (const p of (Array.isArray(b.presets) ? b.presets : []).slice(0, 30)) {
+        if (presets.length >= 24) break;
+        const name = String((p && p.name) || '').trim().slice(0, 48);
+        if (!name || presets.some((q) => (p.id && q.id === p.id) || String(q.name || '').toLowerCase() === name.toLowerCase())) continue;
+        presets.push({ ...p, id: String(p.id || `p_${Date.now().toString(36)}${addedPresets}`), name,
+          personality_id: mapping[p.personality_id] || p.personality_id || '' });
+        addedPresets += 1;
+      }
+      if (addedPresets) changes.presets = presets;
       if (Object.keys(changes).length) await store.saveSettings(changes);
-      if (b.personality_id) { try { await personality.select(String(b.personality_id)); } catch { /* mantener actual */ } }
-      const imported = store.importMemories(b.memories || [], b.merge !== false);
+      let personalityChanged = false;
+      const selected = pers.selected || b.personality_id;
+      if (b.use_personality === true && typeof selected === 'string' && selected) {
+        try { await personality.select(mapping[selected] || selected); personalityChanged = true; } catch { /* no existe aquí */ }
+      }
+      const imported = store.importMemories(b.memories || []);
+      const importedSummaries = store.importSummaries(b.summaries || []);
       if (core.swap && llm.isLive()) core.swap();
-      return { ok: true, imported_memories: imported };
+      return { ok: true, imported_memories: imported, imported_summaries: importedSummaries,
+        imported_personalities: addedPersonalities, imported_presets: addedPresets,
+        profile_changed: profileChanged, personality_changed: personalityChanged };
     },
     'GET /api/focus': () => focusSnapshot(),
     'POST /api/focus': (b) => {

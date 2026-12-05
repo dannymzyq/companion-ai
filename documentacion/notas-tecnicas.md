@@ -355,9 +355,36 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
         rueda.
       - El resto de versiones no cambió.
     - Sin `cryptography` (instalaciones viejas) va por http y Ajustes lo dice.
-  - Pendiente: si la IP de la PC cambia con En Casa encendido, hay que apagarlo y encenderlo.
-  - Pruebas: `tests/test_en_casa.py`. La escucha se prueba en 127.0.0.1; en una IP de la red saltaría el aviso del
-    cortafuegos.
+  - Código QR (28 nov 2026, el usuario: «ahora es difícil sincronizarlo»):
+    - `companion/qr.py` es un codificador propio, sin dependencias: modo byte, nivel M, versión mínima, Reed-Solomon y
+      máscara con menos penalización. Su salida es un SVG con fondo blanco y margen de 4 módulos.
+    - `GET /api/pairing/qr.svg?i=N` devuelve el código del enlace N de `pair_urls`. Solo para esta PC (`_is_local`); a
+      un teléfono emparejado lo cierra `PAIRED_BLOCKED`. Sin escucha da 404, y va con `no-store`.
+    - En la interfaz, `showPairingQr` (en `extras.js`): con varias IP sale «Red» para elegir. Al renovar el enlace o
+      cambiar la IP, `v` cambia y se pide el código otra vez.
+    - Huella en el enlace (28 nov 2026, para abrir En Casa dentro de la app del teléfono):
+      - Con https, `pair_urls` termina en `#fp=` y el SHA-256 del certificado (DER, 64 cifras hexadecimales en
+        mayúsculas, sin `:`). Es la misma huella que enseña Ajustes.
+      - Va en el fragmento: el navegador no lo manda al servidor y la interfaz no lo usa. La app lo compara con el
+        certificado que recibe y, si coincide, conecta sin el aviso de «no es de confianza».
+      - El código pasa de la versión 5 a la 8 (49 módulos), así que se enseña a 200 px. El enlace visible no lleva la
+        huella, pero «Copiar enlace» sí.
+    - Pruebas: `tests/test_qr.py` tiene tres capas.
+      - Valores de la norma: Reed-Solomon de «HELLO WORLD» 1-M, bits de formato L/M/Q/H con máscara 0, versión 7 y
+        40, alineación y capacidades.
+      - Lectura de vuelta (`read_back`), con las 8 máscaras.
+      - `zbarimg`, que solo existe en la CI de Linux (`ci.yml` instala `zbar-tools`); en Windows esa prueba se salta.
+    - Para verlo en la interfaz sin escuchar en la red: un servidor aislado con `pairing.local_ips` cambiado a
+      127.0.0.2 (y 127.0.0.3 para el selector). Probado así en el panel del navegador.
+  - Cambio de IP (28 nov 2026; antes había que apagarlo y encenderlo): `server._housekeeping` llama cada minuto a
+    `pairing.follow_ips`.
+    - Si las IP de la PC ya no son las de `_lan["wanted"]` (las que se intentaron al abrir), cierra la escucha y la
+      vuelve a abrir en las de ahora. Si la red se cae, se queda cerrada hasta que vuelve.
+    - Si no está abierta (arrancó sin red, puerto ocupado, se cerró sola) y hay IP, reintenta como mucho cada
+      `RETRY_LAN` (5 min), para no llenar el registro.
+    - El certificado se rehace si no cubre la IP nueva, así que el teléfono vuelve a avisar.
+  - Pruebas: `tests/test_en_casa.py` (`SigueLaIP` con `local_ips` simulado). La escucha se prueba en 127.0.0.1; en una
+    IP de la red saltaría el aviso del cortafuegos.
 - Cliente MCP (27 nov 2026, `companion/mcp_client.py`):
   - El fallo: mandaba `tools/list` sin `initialize`, sin `Accept: application/json, text/event-stream` y sin leer
     SSE, y los servidores de los SDK oficiales lo rechazaban (406 o 400). Además, fuera de En vivo `_mcp_tools` nunca
@@ -381,6 +408,48 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   - La suma viene del mismo Release, así que solo detecta descargas rotas. Contra un Release manipulado haría falta
     firmar el `.exe` (Authenticode) y notarizar el `.dmg`, que hoy lleva una firma ad hoc.
   - Pruebas: `tests/test_actualizacion.py`.
+- Mochila (28 nov 2026; `pairing.import_backpack`, `movil/core/api.js`, `rust-live/src/server.rs` y
+  `web/js/extras.js`):
+  - Fallos que había:
+    - La PC marcaba el archivo con `format` y el teléfono y Companion Live con `schema`, así que ninguna aceptaba la
+      mochila de otra edición. Además, la PC solo leía `fact` y las otras escribían `content`.
+    - Importar cambiaba sin preguntar el perfil (también el año de nacimiento, que decide el +18) y la personalidad
+      elegida. En la PC, además, cada personalidad propia importada quedaba elegida (`save_custom`).
+    - Los perfiles de personaje: la PC podía dejar fuera los de aquí al pasar de 24, y el teléfono los sustituía todos.
+    - En el teléfono y en Companion Live, un `merge: false` en el archivo vaciaba los recuerdos.
+    - Companion Live exportaba siempre la lista de personalidades vacía (leía una clave que no existe).
+  - Ahora, en las tres:
+    - aceptan las dos marcas y los dos nombres del recuerdo, y exportan las dos marcas y `fact`;
+    - nunca borran ni sustituyen nada;
+    - las personalidades propias se añaden si no hay una con el mismo contenido, sin cambiar la elegida (`activate`), y
+      `mapping` traduce sus id para la elegida y para los perfiles de personaje;
+    - el perfil y la elegida solo cambian con `use_profile` / `use_personality` en el cuerpo de la petición.
+  - La interfaz abre un `<dialog>` propio (`askImport`; el `confirm()` no sale en el WKWebView del iPhone) con lo que
+    trae y dos casillas sin marcar. Lo que no se marca ni se manda, así que una edición de la 0.11.1, que aplicaba
+    todo lo que llegaba, tampoco lo cambia. También quita `merge`.
+  - Companion Live: `clean_profile` (las mismas reglas que la PC) en la mochila y en `/api/setup`. La bienvenida manda
+    el año como texto y antes no se guardaba.
+  - Pruebas: `tests/test_mochila.py`, `movil/core/pruebas.mjs` y las de `rust-live` (`store.rs`, `server.rs`).
+    Probada en el panel del navegador contra el servidor aislado.
+- Copias de seguridad (28 nov 2026, `store.backup`):
+  - Antes la única copia era la de deshacer la limpieza de recuerdos, dentro del mismo `companion.db`.
+  - Ahora `server._housekeeping` (cada minuto) copia la base en `data\copias\companion-AAAAMMDD-HHMMSS.db` si la última
+    tiene más de 20 h, y se quedan las 7 últimas.
+  - Usa la API de copia de SQLite desde una conexión aparte (sale coherente con la base en uso y sin el `_lock`). Se
+    escribe a un `.tmp` y se renombra al final. Si falla, se reintenta a la hora.
+  - `forget_all` («Olvidar todo», y también restablecer) borra las copias.
+  - Pruebas: `tests/test_copias.py`.
+- Dependencias y vulnerabilidades (28 nov 2026):
+  - `scripts/herramientas/revisar_dependencias.py` consulta OSV con los cinco locks. La CI lo pasa cada lunes
+    (`dependencias.yml`).
+  - Lo aceptado, con su motivo, va en `dependencias_aceptadas.txt`: por id, o «paquete==versión», que vuelve a salir
+    al cambiar la versión.
+  - Voz: `setuptools` 78.1.0 → 81.0.0 en los dos locks y en `voz\.venv`. PyTorch 2.12.1 pide `<82`, y la voz no lo
+    carga (comprobado con `sys.modules` tras importar `servidor`).
+  - Pillow 13 no se puede: F5-TTS 1.1.22 fija `gradio==6.31.0` (`pillow<13`). filelock 4 tampoco: `cached-path`
+    pide `<4` en todas sus versiones. Forzarlas rompería `uv pip install -r` en el instalador.
+  - Companion Live: `cookie` 0.18.2 → 0.18.3. glib, rand, chrono, fxhash y proc-macro-error son avisos informativos
+    de RustSec.
 - Ideas de Animama (23 nov 2026; su código es AGPL: solo se tomaron ideas, nada de código):
   - Cara de reposo: `reply_end` lleva `mood` (`Session._rest`, la emoción más cercana al ánimo de `mood.py`).
     `main.js` vuelve a ella a los 7 s de callarse, en lugar de a neutral.

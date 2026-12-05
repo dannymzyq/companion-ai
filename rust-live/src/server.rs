@@ -16,7 +16,7 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Datelike;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -349,28 +349,17 @@ async fn set_setup(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     check_origin(&headers, &state)?;
+    // El perfil, con las mismas reglas que la PC. Hasta la 0.11.1 el año que manda la bienvenida (un texto, «1990»)
+    // no se guardaba, y uno fuera de rango sí.
+    let profile = match body.get("profile").filter(|p| p.is_object()) {
+        Some(p) => Some(clean_profile(p).map_err(|e| (StatusCode::BAD_REQUEST, e))?),
+        None => None,
+    };
     let mut need_reset = false;
 
     state.config.update_settings(|obj| {
-        if let Some(p) = body.get("profile").and_then(|v| v.as_object()) {
-            let mut cur = obj
-                .get("profile")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            if let Some(n) = p.get("name").and_then(|v| v.as_str()) {
-                let clean: String = n.trim().chars().take(40).collect();
-                if !clean.is_empty() {
-                    cur.insert("name".into(), json!(clean));
-                }
-            }
-            if let Some(y) = p.get("birth_year").and_then(|v| v.as_i64()) {
-                cur.insert("birth_year".into(), json!(y));
-            }
-            if let Some(g) = p.get("gender").and_then(|v| v.as_str()) {
-                cur.insert("gender".into(), json!(g));
-            }
-            obj.insert("profile".into(), Value::Object(cur));
+        if let Some(p) = &profile {
+            obj.insert("profile".into(), Value::Object(p.clone()));
             need_reset = true;
         }
 
@@ -472,7 +461,7 @@ async fn save_personality(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     check_origin(&headers, &state)?;
-    personality::save_custom(&state.config, &body).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    personality::save_custom(&state.config, &body, true).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let _ = state.reset_tx.send(());
     Ok(Json(state.personality_state()))
 }
@@ -519,21 +508,77 @@ async fn patch_memory_item(
     Ok(Json(state.store.diary("")))
 }
 
+const BACKPACK_FORMAT: &str = "companion-backpack-v1";
+const MAX_PRESETS: usize = 24;
+
+/// El perfil de la persona con las mismas reglas que `profile.clean_profile` de la PC: un nombre (hasta 40
+/// caracteres, sin los que confunden al prompt), el año de nacimiento entre 1900 y este año (número o texto) y un
+/// género conocido.
+fn clean_profile(raw: &Value) -> Result<Map<String, Value>, String> {
+    let name: String = raw
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .split(|c: char| "\r\n\t[]{}<>".contains(c))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .chars()
+        .take(40)
+        .collect();
+    if name.trim().is_empty() {
+        return Err("Dime cómo quieres que te llame.".into());
+    }
+    let year = match raw.get("birth_year") {
+        Some(Value::Number(n)) => n.as_i64(),
+        Some(Value::String(s)) => s.trim().parse::<i64>().ok(),
+        _ => None,
+    }
+    .ok_or_else(|| "Escribe tu año de nacimiento con cuatro cifras.".to_string())?;
+    if !(1900..=i64::from(chrono::Local::now().year())).contains(&year) {
+        return Err("Ese año de nacimiento no es válido.".into());
+    }
+    let gender = raw.get("gender").and_then(|v| v.as_str()).unwrap_or("");
+    if !["mujer", "hombre", "no_binario", ""].contains(&gender) {
+        return Err("Género no reconocido.".into());
+    }
+    let mut out = Map::new();
+    out.insert("name".into(), json!(name.trim()));
+    out.insert("birth_year".into(), json!(year));
+    out.insert("gender".into(), json!(gender));
+    Ok(out)
+}
+
+/// ¿Es una mochila de alguna edición? La PC la marca con `format`; el teléfono y Companion Live, con `schema`.
+fn is_backpack(body: &Value) -> bool {
+    ["format", "schema"]
+        .iter()
+        .any(|k| body.get(*k).and_then(|v| v.as_str()) == Some(BACKPACK_FORMAT))
+}
+
+// La mochila pasa de una edición a otra (28 nov 2026): lleva las dos marcas del formato y las personalidades propias
+// (antes se leían de una clave que no existía y salía siempre la lista vacía).
 async fn export_backpack(State(state): State<Arc<AppState>>) -> Json<Value> {
     let (memories, summaries) = state.store.export_memories();
     let s = state.config.load_settings();
-    let custom_personas = s
-        .get("custom_personalities")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+    let custom_personas: Vec<Value> = personality::custom_list(&state.config)
+        .into_iter()
+        .map(|mut c| {
+            if let Some(o) = c.as_object_mut() {
+                o.remove("builtin");
+            }
+            c
+        })
+        .collect();
     let presets = s
         .get("presets")
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
     Json(json!({
-        "schema": "companion-backpack-v1",
+        "format": BACKPACK_FORMAT,
+        "schema": BACKPACK_FORMAT,
         "exported_at": chrono::Local::now().to_rfc3339(),
         "character": state.config.character_name(),
         "profile": state.config.user_profile(),
@@ -545,49 +590,136 @@ async fn export_backpack(State(state): State<Arc<AppState>>) -> Json<Value> {
     }))
 }
 
+/// Importar añade sin borrar ni sustituir nada: recuerdos, resúmenes, personalidades propias y perfiles de personaje.
+/// El perfil (con el año de nacimiento) y la personalidad elegida solo cambian si la interfaz lo pide después de
+/// preguntar (`use_profile`, `use_personality`). Entiende las mochilas de todas las ediciones.
 async fn import_backpack(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     check_origin(&headers, &state)?;
-    let schema = body.get("schema").and_then(|v| v.as_str()).unwrap_or("");
-    if schema != "companion-backpack-v1" {
+    if !is_backpack(&body) {
         return Err((StatusCode::BAD_REQUEST, "Formato de mochila no reconocido.".into()));
     }
-    let merge = body.get("merge").and_then(|v| v.as_bool()).unwrap_or(true);
-    if let Some(prof) = body.get("profile").and_then(|v| v.as_object()) {
-        state.config.update_settings(|obj| {
-            let mut cur = obj
-                .get("profile")
-                .and_then(|v| v.as_object())
-                .cloned()
-                .unwrap_or_default();
-            if let Some(n) = prof.get("name").and_then(|v| v.as_str()) {
-                let clean: String = n.trim().chars().take(40).collect();
-                if !clean.is_empty() {
-                    cur.insert("name".into(), json!(clean));
-                }
-            }
-            if let Some(y) = prof.get("birth_year").and_then(|v| v.as_i64()) {
-                cur.insert("birth_year".into(), json!(y));
-            }
-            if let Some(g) = prof.get("gender").and_then(|v| v.as_str()) {
-                cur.insert("gender".into(), json!(g));
-            }
-            obj.insert("profile".into(), Value::Object(cur));
-        });
+    let cfg = &state.config;
+    let asked = |key: &str| body.get(key).and_then(|v| v.as_bool()) == Some(true);
+    let mut profile_changed = false;
+    if asked("use_profile") {
+        if let Some(clean) = body.get("profile").and_then(|p| clean_profile(p).ok()) {
+            cfg.update_settings(|obj| {
+                obj.insert("profile".into(), Value::Object(clean.clone()));
+            });
+            profile_changed = true;
+        }
     }
-    if let Some(pid) = body.get("personality_id").and_then(|v| v.as_str()) {
-        let _ = personality::select(&state.config, pid);
+    // Personalidades propias que no estén ya (mismo contenido), sin cambiar la elegida.
+    let pers = body.get("personality").and_then(|v| v.as_object());
+    let customs: Vec<Value> = pers
+        .and_then(|p| p.get("custom"))
+        .and_then(|v| v.as_array())
+        .or_else(|| body.get("custom_personalities").and_then(|v| v.as_array()))
+        .cloned()
+        .unwrap_or_default();
+    let mut here: Vec<(String, Map<String, Value>)> = personality::custom_list(cfg)
+        .iter()
+        .filter_map(|c| {
+            let id = c.get("id")?.as_str()?.to_string();
+            personality::clean_personality(c, true).ok().map(|m| (id, m))
+        })
+        .collect();
+    let mut mapping: HashMap<String, String> = HashMap::new();
+    let mut added_personalities = 0usize;
+    for raw in customs.iter().filter(|c| c.is_object()).take(personality::MAX_CUSTOM) {
+        let Ok(data) = personality::clean_personality(raw, false) else {
+            continue;
+        };
+        let pid = match here.iter().find(|(_, m)| *m == data) {
+            Some((id, _)) => id.clone(),
+            None => {
+                let mut fresh = raw.clone();
+                if let Some(o) = fresh.as_object_mut() {
+                    o.insert("id".into(), json!(""));
+                }
+                let Ok(made) = personality::save_custom(cfg, &fresh, false) else {
+                    break; // ya hay MAX_CUSTOM
+                };
+                let id = made.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                here.push((id.clone(), data));
+                added_personalities += 1;
+                id
+            }
+        };
+        if let Some(orig) = raw.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            mapping.insert(orig.to_string(), pid);
+        }
+    }
+    // Perfiles de personaje que no estén ya (mismo id o nombre), hasta 24: nunca se quita ninguno de los de aquí.
+    let incoming: Vec<Value> = body.get("presets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut added_presets = 0usize;
+    cfg.update_settings(|obj| {
+        let mut list = obj.get("presets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        for p in incoming.iter().take(30) {
+            if list.len() >= MAX_PRESETS {
+                break;
+            }
+            let name: String = p.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(48).collect();
+            let pid = p.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let taken = list.iter().any(|q| {
+                (!pid.is_empty() && q.get("id").and_then(|v| v.as_str()) == Some(pid))
+                    || q.get("name").and_then(|v| v.as_str()).map(|n| n.to_lowercase()) == Some(name.to_lowercase())
+            });
+            if name.is_empty() || taken {
+                continue;
+            }
+            let mut entry = p.clone();
+            if let Some(o) = entry.as_object_mut() {
+                if pid.is_empty() {
+                    o.insert("id".into(), json!(uuid::Uuid::new_v4().to_string()[..8].to_string()));
+                }
+                o.insert("name".into(), json!(name));
+                let pers_id = p.get("personality_id").and_then(|v| v.as_str()).unwrap_or("");
+                o.insert("personality_id".into(), json!(mapping.get(pers_id).map(String::as_str).unwrap_or(pers_id)));
+            }
+            list.push(entry);
+            added_presets += 1;
+        }
+        if added_presets > 0 {
+            obj.insert("presets".into(), Value::Array(list));
+        }
+    });
+    let mut personality_changed = false;
+    if asked("use_personality") {
+        let selected = pers
+            .and_then(|p| p.get("selected"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| body.get("personality_id").and_then(|v| v.as_str()));
+        if let Some(sel) = selected {
+            let target = mapping.get(sel).cloned().unwrap_or_else(|| sel.to_string());
+            personality_changed = personality::select(cfg, &target).is_ok();
+        }
     }
     let imported = body
         .get("memories")
         .and_then(|v| v.as_array())
-        .map(|arr| state.store.import_memories(arr, merge))
+        .map(|arr| state.store.import_memories(arr))
+        .unwrap_or(0);
+    let imported_summaries = body
+        .get("summaries")
+        .and_then(|v| v.as_array())
+        .map(|arr| state.store.import_summaries(arr))
         .unwrap_or(0);
     let _ = state.reset_tx.send(());
-    Ok(Json(json!({ "ok": true, "imported_memories": imported })))
+    Ok(Json(json!({
+        "ok": true,
+        "imported_memories": imported,
+        "imported_summaries": imported_summaries,
+        "imported_personalities": added_personalities,
+        "imported_presets": added_presets,
+        "profile_changed": profile_changed,
+        "personality_changed": personality_changed,
+    })))
 }
 
 async fn get_reminders() -> Json<Value> {
@@ -1077,5 +1209,26 @@ mod tests {
     fn compares_semver_cleanly() {
         assert!(parse_semver("v0.11.0") > parse_semver("0.10.0-rust-live"));
         assert!(!(parse_semver("v0.10.0") > parse_semver("0.10.0-rust-live")));
+    }
+
+    #[test]
+    fn cleans_the_profile_like_the_pc() {
+        // La bienvenida manda el año como texto: hasta la 0.11.1 no se guardaba.
+        let ok = clean_profile(&json!({"name": " Ana<b> ", "birth_year": "1990", "gender": "mujer"})).unwrap();
+        assert_eq!(ok["name"], json!("Ana b"));
+        assert_eq!(ok["birth_year"], json!(1990));
+        assert!(clean_profile(&json!({"name": "Ana", "birth_year": 1990, "gender": ""})).is_ok());
+        assert!(clean_profile(&json!({"name": "Ana", "birth_year": 1700, "gender": ""})).is_err());
+        assert!(clean_profile(&json!({"name": "Ana", "birth_year": "noventa", "gender": ""})).is_err());
+        assert!(clean_profile(&json!({"name": "  ", "birth_year": 1990, "gender": ""})).is_err());
+        assert!(clean_profile(&json!({"name": "Ana", "birth_year": 1990, "gender": "otro"})).is_err());
+    }
+
+    #[test]
+    fn reads_the_backpack_of_every_edition() {
+        assert!(is_backpack(&json!({"format": BACKPACK_FORMAT})));
+        assert!(is_backpack(&json!({"schema": BACKPACK_FORMAT})));
+        assert!(!is_backpack(&json!({"format": "otra-cosa"})));
+        assert!(!is_backpack(&json!({"memories": []})));
     }
 }

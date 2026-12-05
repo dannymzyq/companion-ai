@@ -117,14 +117,15 @@ export function diary(query = '') {
 export function exportMemories() {
   ensureMemoryIds();
   return {
-    memories: db.memories.filter((m) => !isPrivateFact(m.fact)).map((m) => ({ content: m.fact, pinned: !!m.pinned, ts: m.ts })),
+    // `fact`, como la PC (hasta la 0.11.1 aquí era `content`, que la PC no leía); todas las ediciones leen los dos.
+    memories: db.memories.filter((m) => !isPrivateFact(m.fact)).map((m) => ({ fact: m.fact, pinned: !!m.pinned, ts: m.ts })),
     summaries: db.summaries.map((s) => ({ text: s.text, ts: s.ts })),
   };
 }
 
-export function importMemories(list = [], merge = true) {
+// Importar una mochila añade sin borrar nada: hasta la 0.11.1, un `merge: false` en el archivo vaciaba los recuerdos.
+export function importMemories(list = []) {
   ensureMemoryIds();
-  if (!merge) db.memories = [];
   let added = 0;
   for (const raw of Array.isArray(list) ? list : []) {
     const content = String((raw && (raw.content || raw.fact)) || '').trim().replace(/\.+$/, '').trim();
@@ -140,6 +141,21 @@ export function importMemories(list = [], merge = true) {
     added += 1;
   }
   save();
+  return added;
+}
+
+// Los resúmenes de una mochila que no estén ya (mismo texto). No cuentan como resumidos los mensajes de aquí.
+export function importSummaries(list = []) {
+  const have = new Set(db.summaries.map((s) => String(s.text || '').trim()));
+  let added = 0;
+  for (const raw of (Array.isArray(list) ? list : []).slice(0, 200)) {
+    const text = String((raw && raw.text) || '').trim().slice(0, 900);
+    if (text.length <= 20 || have.has(text) || isPrivateFact(text)) continue;
+    db.summaries.push({ text, first_id: 0, last_id: 0, ts: Number(raw.ts) || now() });
+    have.add(text);
+    added += 1;
+  }
+  if (added) save();
   return added;
 }
 
