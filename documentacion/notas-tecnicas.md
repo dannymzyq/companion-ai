@@ -148,7 +148,9 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   encoge la barra con `zoom` para que quepa en la ventana (mínimo 220 px de ancho).
   `prueba_mascota.py` mide los fps (`lastMoveFps`) y la barra con zoom (8b).
 - Animación (`web/js/avatar.js`, con sus tablas en `web/js/avatar/` desde el 5 dic 2026: poses, manos y brazos,
-  emociones, gestos y actividades): muelles por hueso (`SPRING`), ruido suave en lo ocioso, dedos por separado
+  emociones, gestos y actividades; y desde el 7 dic, las piernas en `avatar/legs.js`: colisionadores de la falda,
+  `_measureLegs`, `_legIK`, `_ikChain` y `_leanIK`, que `addLegs(Avatar)` copia en la clase como métodos con el mismo
+  `this`): muelles por hueso (`SPRING`), ruido suave en lo ocioso, dedos por separado
   (`ix` índice, `sp` abanico en `ARMS`). Para probar poses desde la consola: `await import('/js/avatar.js')` da
   `ARMS` editable en vivo; `avatar.sheet([...])` hace la hoja de contactos.
 - Animaciones grabadas (17 nov 2026, petición del usuario: «como ZZZ»): `web/anim/clips.json` (Quaternius UAL 1 y 2,
