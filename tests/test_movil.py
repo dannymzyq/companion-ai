@@ -50,6 +50,7 @@ def own_ids():
     return ids
 
 
+@unittest.skipUnless(CORE.is_dir(), "la copia instalada (la del Mac) no lleva movil/")
 class Movil(unittest.TestCase):
     def test_ids_que_usa_el_telefono(self):
         html = INDEX.read_text(encoding="utf-8")

@@ -18,6 +18,12 @@ def herramienta(nombre: str):
     return mod
 
 
+# La copia instalada (la app del Mac corre aquí sus pruebas rápidas) no lleva .github/ ni movil/.
+SIN_GITHUB = not (ROOT / ".github").is_dir()
+SIN_MOVIL = not (ROOT / "movil").is_dir()
+
+
+@unittest.skipIf(SIN_GITHUB, "la copia instalada no lleva .github/")
 class Acciones(unittest.TestCase):
     def test_fijadas_por_commit_con_su_version(self):
         sueltas = []
@@ -35,6 +41,7 @@ class Acciones(unittest.TestCase):
         self.assertIn("package-ecosystem: github-actions", text)
 
 
+@unittest.skipIf(SIN_MOVIL, "la copia instalada no lleva movil/")
 class VersionesDeJavaScript(unittest.TestCase):
     def test_la_revision_semanal_encuentra_electron_y_three(self):
         found, missing = herramienta("revisar_dependencias").npm_pins()
