@@ -710,7 +710,9 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   `live_recap` repite la personalidad al final del prompt y `_live_context` mete la hora y el ánimo en el prompt al
   conectar: mandarlos como mensaje aparte (turnComplete false) hacía responder de más y desfasaba un turno.
   `mood.feel` al acabar cada respuesta. Gemini 3.1 Flash Live rechaza `enableAffectiveDialog` (1007).
-  Cerebro en la nube: `PRESETS` con Anthropic, xAI, DeepSeek, Qwen, Cerebras y Together (sin probar); Ollama propios:
+  Cerebro en la nube: `PRESETS` con Anthropic, xAI, DeepSeek, Qwen, Cerebras y Together (sin probar con clave real;
+  `tests/test_presets_nube.py` comprueba la petición de cada uno). `llm.cloud_body` no manda `temperature` ni `top_p`
+  a api.anthropic.com (los modelos actuales dan 400 con ellos) y un 429 respeta `Retry-After` (7 dic 2026). Ollama propios:
   `llm.local_info` (fuera los de embeddings; los «-cloud» no piden vídeo).
 - Memoria: `store.py` (messages, memories, summaries con modo WAL, `RLock` e índice SQLite FTS5 `memories_fts` /
   `summaries_fts`, recuerdos fijados `pinned` y filtro `_PRIVATE` contra contraseñas, claves API y tarjetas); los

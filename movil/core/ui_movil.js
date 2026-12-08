@@ -408,7 +408,7 @@ export function init() {
       #modes [data-mode="local"], #ob-go-local { display: none !important; }
       /* En la ventana flotante solo el personaje, de cuerpo a cabeza. */
       .en-pip header, .en-pip footer, .en-pip #previews, .en-pip #toast, .en-pip #banner, .en-pip #settings,
-      .en-pip #start, .en-pip #captions, .en-pip #subtitle { display: none !important; }`;
+      .en-pip #start, .en-pip #captions { display: none !important; }`;
     on('pipModo', (enPip) => {
       document.body.classList.toggle('en-pip', !!enPip);
       setTimeout(() => { window.dispatchEvent(new Event('resize')); }, 150);

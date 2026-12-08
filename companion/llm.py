@@ -356,12 +356,22 @@ def _images_ollama(messages: list[dict], images) -> list[dict]:
 
 
 # ------------------------------------------------------------------ Gemini
-async def _gemini(model: str, messages: list[dict], sampling: dict) -> AsyncIterator[str]:
+def cloud_body(model: str, messages: list[dict], sampling: dict) -> dict:
+    """Lo que se manda a /chat/completions del proveedor elegido (API compatible con la de OpenAI).
+
+    Los modelos actuales de Anthropic rechazan con un 400 `temperature` y `top_p` (desde Opus 4.7 y Sonnet 5; con la
+    versión de API 2026-10-21, todos), así que a su dirección no se mandan (7 dic 2026)."""
     body = {"model": model, "messages": messages, "stream": True,
-            "temperature": sampling["temperature"], "top_p": sampling["top_p"],
             "max_tokens": sampling["max_tokens"] + 140}       # margen justo para razonamiento mínimo sin monólogos
+    if "anthropic.com" not in (settings.cloud_base or ""):
+        body.update(temperature=sampling["temperature"], top_p=sampling["top_p"])
     if _is_gemini() and settings.gemini_reasoning and model not in _no_reasoning:
         body["reasoning_effort"] = settings.gemini_reasoning
+    return body
+
+
+async def _gemini(model: str, messages: list[dict], sampling: dict) -> AsyncIterator[str]:
+    body = cloud_body(model, messages, sampling)
     headers = {"Authorization": f"Bearer {settings.gemini_api_key}"}
     url = f"{settings.cloud_base}/chat/completions"
 
@@ -376,10 +386,13 @@ async def _gemini(model: str, messages: list[dict], sampling: dict) -> AsyncIter
                         body.pop("reasoning_effort", None)
                         continue
                     if r.status_code == 429:
-                        log.warning("Gemini 429 (%s): %s", model, detail[:700])
+                        log.warning("Nube 429 (%s): %s", model, detail[:700])
                         wait = re.search(r'"retryDelay":\s*"(\d+)', detail)
                         daily = "perday" in detail.lower()
-                        raise QuotaExceeded(float(wait.group(1)) if wait else (12 * 3600 if daily else 60), daily)
+                        # Los demás proveedores dicen la espera en la cabecera Retry-After (segundos).
+                        after = r.headers.get("retry-after", "")
+                        secs = float(wait.group(1)) if wait else (float(after) if after.isdigit() else None)
+                        raise QuotaExceeded(secs if secs is not None else (12 * 3600 if daily else 60), daily)
                     if r.status_code in (500, 502, 503, 504) or "overloaded" in detail.lower() or "high demand" in detail.lower():
                         log.info("Nube %s (%s): saturado", r.status_code, model)
                         raise Overloaded(f"HTTP {r.status_code}")
