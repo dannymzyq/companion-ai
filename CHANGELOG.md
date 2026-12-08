@@ -51,6 +51,10 @@ nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica 
   teléfono y se abre en su navegador, sin copiar ni pegar nada. Si la PC tiene varias redes, eliges cuál.
   - El código lleva también la huella del certificado de la PC. Así la app del teléfono puede comprobar que habla con
     tu PC y abrir En Casa dentro de la app, sin el aviso del certificado.
+- **Apps de iPhone y Android**:
+  - «Abrir PC» tiene «Escanear código» (en el iPhone con la cámara; en Android, de momento, pegando el enlace) y abre
+    En Casa dentro de la app, en una vista propia que solo acepta el certificado de tu PC.
+  - En el iPhone, «Abrir PC» ya no se iba a Safari sin hacer nada, y la ventana flotante vuelve a mostrar al personaje.
 - **Modo En Casa sigue a la PC si cambia de IP**: vuelve a abrir la escucha en la nueva en menos de un minuto, sin
   apagarlo y encenderlo.
 - **Companion Live guarda el año de nacimiento** de la bienvenida (antes lo perdía) y lo comprueba como la PC.
