@@ -1549,7 +1549,8 @@ export class Avatar {
 
   update() {
     const raw = this.clock.getDelta();
-    if (typeof document !== 'undefined' && document.hidden && !this.floating) return;
+    // keepDrawing: la ventana flotante del teléfono (movil/core/ui_movil.js) dibuja también en segundo plano.
+    if (typeof document !== 'undefined' && document.hidden && !this.floating && !this.keepDrawing) return;
     this._frameWatch(raw);
     const dt = Math.min(raw, 0.05);
     const t = this.clock.elapsedTime;

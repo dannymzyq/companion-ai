@@ -165,6 +165,18 @@ class Bridge(private val act: MainActivity) : WebViewCompat.WebMessageListener {
         }
         "vrm.remove" -> { propio(a.optString("id")).delete(); true }
         // Ventana flotante: en Android es la propia app en pequeño (MainActivity); no hacen falta cuadros.
+        "qr.available" -> false   // escáner pendiente (Google Code Scanner, dependencia sin aprobar)
+        "casa.open" -> {
+            val u = android.net.Uri.parse(a.optString("url"))
+            val fp = EnCasaActivity.huella(a.optString("fp"))
+            if (u.scheme != "https" || u.host.isNullOrEmpty() || fp == null) throw IllegalArgumentException("Enlace o huella no válidos")
+            act.startActivity(Intent(act, EnCasaActivity::class.java).putExtra("url", u.toString()).putExtra("fp", fp)); true
+        }
+        "url.open" -> {
+            val u = android.net.Uri.parse(a.optString("url"))
+            if (u.scheme != "http" && u.scheme != "https") throw IllegalArgumentException("solo http(s)")
+            act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, u)); true
+        }
         "pip.open" -> {
             if (!act.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) throw BridgeError("Este teléfono no admite ventanas flotantes")
             act.flotanteArmada = true; JSONObject().put("native", true)

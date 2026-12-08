@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import OSLog
+import UIKit
 import WebKit
 
 let webLog = Logger(subsystem: "local.companion", category: "web")
@@ -18,6 +19,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
         v.alCerrar = { [weak self] in self?.webView?.evaluateJavaScript("window.__native.emit('pip', false)", completionHandler: nil) }
         return v
     }()
+    private lazy var escaner = EscanerQR()
     lazy var pantalla: ReceptorPantalla = {
         let r = ReceptorPantalla()
         r.alCuadro = { [weak self] jpeg in
@@ -171,6 +173,23 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
             if pantalla.activa { return true }
             ReceptorPantalla.pedirTransmision(en: web)
             return false
+        case "qr.available":
+            return EscanerQR.disponible
+        case "qr.scan":
+            // Modo En Casa: lee el QR que muestra la PC; null si se cancela.
+            guard let web = webView else { throw BridgeError("Sin vista") }
+            return try await escaner.escanear(desde: web)
+        case "url.open":
+            // Abre en el navegador una dirección que la página ya validó (Modo En Casa tras escanear). Solo http(s).
+            guard let raw = a["url"] as? String, let url = URL(string: raw),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { throw BridgeError("Dirección no válida") }
+            return await UIApplication.shared.open(url)
+        case "casa.open":
+            // Modo En Casa dentro de la app, con la huella del certificado del QR (EnCasa.swift).
+            guard let web = webView, let raw = a["url"] as? String, let url = URL(string: raw),
+                  let fp = a["fp"] as? String else { throw BridgeError("Enlace no válido") }
+            try EnCasa.abrir(url, huella: fp, desde: web)
+            return true
         case "screen.stop":
             pantalla.parar()
             return true
@@ -198,6 +217,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
         decisionHandler(origin.protocol == AppScheme.scheme ? .grant : .deny)   // micrófono y cámara
+    }
+
+    /// window.open de la página («Abrir PC» del Modo En Casa): sin esto WebKit lo descarta en silencio. Lo que no es
+    /// de la propia app se abre en Safari, que muestra el aviso del certificado propio de la PC y deja usar el
+    /// micrófono por https. Solo http(s).
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+            UIApplication.shared.open(url)
+        }
+        return nil
     }
 
     private func runStream(_ id: Int, _ req: URLRequest) async {
