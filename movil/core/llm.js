@@ -16,8 +16,30 @@ export const PRESETS = {
     note: 'Muy rápido. Sin probar aquí.' },
   mistral: { name: 'Mistral', base: 'https://api.mistral.ai/v1', keys: 'https://console.mistral.ai/api-keys',
     note: 'Sin probar aquí.' },
+  // Los mismos de pago que la PC (profile.PRESETS, 21 nov 2026; en el teléfono desde el 7 dic). Ninguno probado con
+  // una clave real. La app nativa solo manda la clave a estos dominios fijos o al de la dirección guardada (cloud.base).
+  anthropic: { name: 'Anthropic (Claude)', base: 'https://api.anthropic.com/v1',
+    keys: 'https://console.anthropic.com/settings/keys', note: 'De pago. Sin probar aquí.' },
+  xai: { name: 'xAI (Grok)', base: 'https://api.x.ai/v1', keys: 'https://console.x.ai', note: 'De pago. Sin probar aquí.' },
+  deepseek: { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', keys: 'https://platform.deepseek.com/api_keys',
+    note: 'De pago, muy barato. No ve imágenes. Sin probar aquí.' },
+  qwen: { name: 'Qwen (Alibaba)', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+    keys: 'https://modelstudio.console.alibabacloud.com', note: 'Cuota gratuita al empezar. Sin probar aquí.' },
+  cerebras: { name: 'Cerebras', base: 'https://api.cerebras.ai/v1', keys: 'https://cloud.cerebras.ai',
+    note: 'Muy rápido, con capa gratuita. Sin probar aquí.' },
+  together: { name: 'Together AI', base: 'https://api.together.xyz/v1', keys: 'https://api.together.ai/settings/api-keys',
+    note: 'Muchos modelos abiertos. Sin probar aquí.' },
   custom: { name: 'Otro (compatible con OpenAI)', base: '', keys: '', note: 'Escribe la dirección de su API.' },
 };
+
+// Lo que se manda a /chat/completions (como llm.cloud_body de la PC): los modelos actuales de Anthropic dan 400 con
+// temperature o top_p, así que a su dirección no van.
+export function cloudBody(c, model, messages, sampling) {
+  const body = { model, messages, stream: true, max_tokens: sampling.max_tokens + 256 };
+  if (!/(^|\.)anthropic\.com$/.test(hostOf(c.base))) Object.assign(body, { temperature: sampling.temperature, top_p: sampling.top_p });
+  return body;
+}
+const hostOf = (base) => { try { return new URL(base).hostname.toLowerCase(); } catch { return ''; } };
 export const GEMINI_MODEL = 'gemini-3.6-flash';
 export const GEMINI_FALLBACK = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-26b-a4b-it'];
 export const BACKGROUND_MODEL = 'gemma-4-26b-a4b-it';
@@ -160,8 +182,7 @@ export async function* streamChat(messages, sampling, background = false) {
 
 async function* gemini(model, messages, sampling) {
   const c = cloud();
-  const body = { model, messages, stream: true, temperature: sampling.temperature, top_p: sampling.top_p,
-    max_tokens: sampling.max_tokens + 256 };
+  const body = cloudBody(c, model, messages, sampling);
   if (c.preset === 'gemini' && !noReasoning.has(model)) body.reasoning_effort = REASONING;
   for (const attempt of [1, 2]) {
     let status = 0, detail = '';
@@ -206,7 +227,9 @@ async function* gemini(model, messages, sampling) {
 export async function checkCloud(base, key) {
   let r;
   try {
-    r = await request({ url: `${base.replace(/\/+$/, '')}/models`, auth: key ? null : KEY, bearer: key || null, timeout: 15 });
+    // La lista de modelos de Anthropic pide su propia cabecera (el chat acepta Bearer), como check_cloud de la PC.
+    const headers = key && /(^|\.)anthropic\.com$/.test(hostOf(base)) ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : undefined;
+    r = await request({ url: `${base.replace(/\/+$/, '')}/models`, auth: key ? null : KEY, bearer: key || null, timeout: 15, headers });
   } catch {
     throw new LLMError('No pude conectar con esa dirección.');
   }

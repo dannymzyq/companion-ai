@@ -128,7 +128,12 @@ Tienes permiso para no estar de acuerdo con ${userName}. Si dice algo que te par
 `;
 }
 
-export function buildSystemPrompt(p, { userName, memories, adult, about = '', summaries = null, live = false, vision = false }) {
+// «Pensamientos en pantalla» (como THOUGHTS de la PC; no en vivo: allí lo que escribe ya es lo que se oye).
+export const THOUGHTS = 'De vez en cuando, no en cada respuesta, puedes dejar ver algo que piensas y no dices: [pensar: …] al final, '
+  + 'en primera persona y de 3 a 12 palabras. No se oye: sale en una burbuja a tu lado. Que sume algo (lo que '
+  + 'callas, una duda, una ilusión, un pique), nunca que repita lo que acabas de decir.';
+
+export function buildSystemPrompt(p, { userName, memories, adult, about = '', summaries = null, live = false, vision = false, thoughts = false }) {
   const s = p.speech_style;
   const memBlock = memories.length ? memories.map((m) => `- ${m}`).join('\n') : '- (todavía no recuerdas nada importante)';
   const past = summaries && summaries.length
@@ -151,7 +156,7 @@ Puedes cambiar de emoción a mitad de la respuesta con otra etiqueta al inicio d
 Tu cuerpo se mueve con etiquetas de gesto al inicio de una frase, cuando venga al caso (no en cada turno): ${GESTURES.map((g) => `[gesto:${g}]`).join(', ')}.
 Tienes cuerpo en la pantalla: si ${userName} te pide que hagas algo con él (bailar, saltar, dar una vuelta, estirarte, hacer un hechizo, tararear, beber algo, un salto ninja, hacerte la zombi, llamar con la mano, boxear de broma, concentrarte, un baile sensual, posar, lanzar un beso, echarte el pelo atrás, echarte una siesta, saludar, aplaudir, hacer la V…), hazlo con su etiqueta al inicio de la primera frase, con ganas y en una frase corta; no digas que no puedes. [gesto:dormir] te tumba o te deja cabeceando hasta que te vuelva a hablar.
 Si ${userName} te cuenta un dato duradero y concreto sobre sí mismo (nombres de personas o mascotas, gustos, planes con fecha, una anécdota que le importa), añade AL FINAL: [recordar: el dato en tercera persona, con el detalle concreto]. Mejor «A ${userName} le encanta el ramen picante del local de su barrio» que «A ${userName} le gusta la comida». No guardes contraseñas, documentos ni datos bancarios, ni lo que ya figura arriba (su nombre, su edad, lo que ya recuerdas).
-
+${thoughts ? THOUGHTS + '\n' : ''}
 `;
   return `Eres ${p.name}, ${p.age} años. Apareces como un personaje 3D en el teléfono de ${userName} y conversan por voz en tiempo real. Haces de ${p.role || 'asistente personal'}, pero ante todo eres alguien con carácter propio, no un servicio.
 

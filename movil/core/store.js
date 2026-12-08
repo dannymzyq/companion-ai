@@ -96,6 +96,42 @@ export const memories = (limit = 40) => {
   return [...pinned, ...unpinned];
 };
 
+// Ajustes › Memoria › Historial (port de store.history de la PC, 7 dic 2026). El teléfono guarda los últimos ~600
+// mensajes (lo anterior queda en los resúmenes), así que el historial llega hasta ahí.
+export const HISTORY_PAGE = 50;
+const TAG = /\[\s*[^\W\d_][^\W\d]*\s*:[^\]]*\]\s*/gu;          // [accion: …], [emo: …]: como _TAG de la PC
+export const plainMessage = (text) => String(text || '').replace(TAG, ' ').replace(/\s+/g, ' ').trim();
+const historyRow = (m) => ({ id: m.id, role: m.role, text: plainMessage(m.text), ts: m.ts });
+
+// Las palabras de una búsqueda: sin signos y de dos letras o más (como search_terms de la PC).
+export function searchTerms(query) {
+  return String(query || '').split(/\s+/).map((w) => normalizeText(w).replace(/[^\p{L}\p{N}_]+/gu, ''))
+    .filter((w) => w.length >= 2).slice(0, 8);
+}
+
+export function history(query = '', before = 0, limit = HISTORY_PAGE) {
+  const q = String(query || '').trim();
+  const terms = searchTerms(q);
+  const cap = before > 0 ? before : Infinity;
+  const matches = (m) => {
+    if (!terms.length) return true;
+    const words = normalizeText(plainMessage(m.text)).split(/[^\p{L}\p{N}_]+/u);
+    return terms.every((t) => words.some((w) => w.startsWith(t)));      // por el principio, sin mirar tildes
+  };
+  const rows = [];
+  for (let i = db.messages.length - 1; i >= 0 && rows.length <= limit; i--) {
+    const m = db.messages[i];
+    if (m.id < cap && matches(m)) rows.push(m);
+  }
+  return { items: rows.slice(0, limit).map(historyRow), more: rows.length > limit, query: q, terms };
+}
+
+export function historyAround(messageId, span = 6) {
+  const i = db.messages.findIndex((m) => m.id === messageId);
+  if (i < 0) return { items: [], focus: messageId };
+  return { items: db.messages.slice(Math.max(0, i - span), i + span + 1).map(historyRow), focus: messageId };
+}
+
 export function diary(query = '') {
   ensureMemoryIds();
   const q = normalizeText(query).trim();

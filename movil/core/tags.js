@@ -1,5 +1,5 @@
 // Port de companion/tags.py: convierte el texto que va llegando del LLM en frases listas para la voz.
-// Las etiquetas [emo:…], [gesto:…], [recordar: …] y [accion: …] nunca se leen en voz alta.
+// Las etiquetas [emo:…], [gesto:…], [recordar: …], [accion: …] y [pensar: …] nunca se leen en voz alta.
 import { EMOTIONS, GESTURES } from './prompt.js';
 
 const BRACKET = /\[[^\]]*\]/g;
@@ -11,6 +11,8 @@ const HAS_WORD = /[\p{L}\p{N}_]/u;
 
 const FIRST_MIN = 12, NEXT_MIN = 28, CLAUSE_AT = 90;
 const HOLD_TAG = 300;
+const THOUGHT_MAX = 140;           // un pensamiento de la burbuja, como mucho
+const THOUGHT_KINDS = new Set(['pensar', 'piensa', 'pensamiento']);
 
 // 'Tímida' → 'timida', 'cariñosa' → 'carinosa'
 export function plain(s) {
@@ -25,8 +27,19 @@ export class TagStream {
     this.gestures = [];
     this.memories = [];
     this.actions = [];
+    this.thoughts = [];
+    this.thoughtTaken = false;
     this.count = 0;
     this.spoken = [];
+  }
+
+  // «Pensamientos en pantalla»: el primero de la respuesta, una sola vez.
+  takeThought() {
+    if (this.thoughts.length && !this.thoughtTaken) {
+      this.thoughtTaken = true;
+      return this.thoughts[0];
+    }
+    return null;
   }
 
   feed(chunk) {
@@ -84,6 +97,9 @@ export class TagStream {
     else if (kind === 'accion' && value) {
       const parts = value.split('|').map((p) => p.trim());
       if (parts[0]) this.actions.push([parts[0], parts.slice(1)]);
+    } else if (THOUGHT_KINDS.has(kind)) {
+      const thought = value.replace(MARKDOWN, '').replace(/\s+/g, ' ').trim().replace(/^[ .…"«»]+|[ .…"«»]+$/g, '');
+      if (HAS_WORD.test(thought)) this.thoughts.push(thought.slice(0, THOUGHT_MAX));
     }
   }
 

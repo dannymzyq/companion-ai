@@ -8,6 +8,9 @@ import { TagStream } from './tags.js';
 import * as mood from './mood.js';
 import { MIN_SPEECH_FRAMES, TurnDetector } from './vad.js';
 
+const THOUGHT_GAP_MS = 40000;
+const thoughtsOn = () => store.getSettings().thoughts === true;     // apagado por defecto, como en la PC
+
 const HISTORY_KEEP = 14, HISTORY_MAX = 28;
 const FRAME_MAX_AGE = 6000;        // una imagen más vieja ya no cuenta como «lo que ve ahora» (como session.py)
 const SUMMARY_MIN = 8, SUMMARY_QUIET = 12_000;
@@ -210,13 +213,22 @@ export class Session {
 
   persona() { return this.ctx.persona(); }
 
+  // «Pensamientos en pantalla»: el [pensar: …] de una respuesta va a la burbuja (nunca a la voz), como mucho uno cada
+  // THOUGHT_GAP_MS (session.py `_think`).
+  _think(thought) {
+    const now = Date.now();
+    if (!thought || !thoughtsOn() || now - (this.lastThought || -Infinity) < THOUGHT_GAP_MS) return;
+    this.lastThought = now;
+    this.send({ type: 'thought', text: thought });
+  }
+
   _system() {
     const p = this.persona();
     const prof = this.ctx.profile();
     const adult = adultActive(p, { isCloud: llm.isCloud(), userAdult: prof.adult });
     const past = store.summaries(SYSTEM_SUMMARIES).map(([t, ts]) => `${fmtDate(ts)}: ${t}`);
     return buildSystemPrompt(p, { userName: prof.name, memories: store.memories(), adult, about: prof.about, summaries: past,
-      vision: llm.isCloud() });
+      vision: llm.isCloud(), thoughts: thoughtsOn() });
   }
 
   _messages(instruction) {
@@ -285,6 +297,7 @@ export class Session {
     }
     queue.put(null);
     await speaker;
+    if (!turn.cancelled) this._think(parser.takeThought());
     for (const n of llm.popNotices()) this.send({ type: 'notice', message: n });
     if (turn.cancelled) {
       // Lo que se alcanzó a mostrar o decir es lo que cuenta (parser.spoken incluye frases aún en la cola).

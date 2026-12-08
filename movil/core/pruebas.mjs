@@ -440,5 +440,82 @@ await prueba('ordenar recuerdos: conserva fijados, se puede deshacer y no pierde
   store.forgetAll();
 });
 
+await prueba('historial: del más nuevo al más viejo, busca sin tildes por el principio y sin etiquetas', async () => {
+  store.forgetAll();
+  store.addMessage('user', 'Mañana tengo examen de matemáticas');
+  store.addMessage('assistant', '[emo: alegre] ¡Suerte con el examen! [gesto: pulgar]');
+  for (let i = 0; i < 60; i++) store.addMessage('user', `mensaje de relleno ${i}`);
+  const p1 = store.history();
+  assert.equal(p1.items.length, store.HISTORY_PAGE);
+  assert.equal(p1.more, true);
+  assert.equal(p1.items[0].text, 'mensaje de relleno 59');
+  const p2 = store.history('', p1.items.at(-1).id);
+  assert.equal(p2.more, false);
+  assert.equal(p2.items.at(-1).text, 'Mañana tengo examen de matemáticas');
+  const r = store.history('MATEMAT exa');
+  assert.deepEqual(r.items.map((m) => m.text), ['Mañana tengo examen de matemáticas']);
+  assert.deepEqual(r.terms, ['matemat', 'exa']);
+  const e = store.history('suerte');
+  assert.equal(e.items[0].text, '¡Suerte con el examen!', 'sin [emo:] ni [gesto:]');
+  assert.equal(store.history('"matem*áticas;').items.length, 1, 'los signos no rompen la búsqueda');
+  const ctx = store.historyAround(e.items[0].id, 1);
+  assert.equal(ctx.items.length, 3);
+  assert.equal(ctx.items[1].id, e.items[0].id);
+  const handle = createApi({
+    persona, voices: [{ id: 'mika', name: 'Mika', speaks: 'f', tts_voice: 'es-MX-DaliaNeural', default: true }],
+    keys: { groq: true, live: true }, can: { LIGHT_VOICE: false, LOCAL_BRAIN: false },
+    listos: { oido: false, cerebro: false, voz: false, silero: false }, started: Date.now() / 1000,
+    ttsAvailable: () => true, liveKey: () => 'live_key', revisar: async () => ({}),
+  });
+  const callApi = async (method, path) => {
+    const r = await handle(method, new URL(`https://app.local${path}`), null, async () => new Response('{}'));
+    return { status: r.status, data: await r.json() };
+  };
+  const api = await callApi('GET', '/api/history?q=suerte');
+  assert.equal(api.status, 200);
+  assert.equal(api.data.items.length, 1);
+  const alrededor = await callApi('GET', `/api/history/${e.items[0].id}`);
+  assert.equal(alrededor.data.focus, e.items[0].id);
+  store.forgetAll();
+});
+
+await prueba('pensamientos en pantalla: la etiqueta no se dice, va a la burbuja y solo si está encendido', async () => {
+  const { TagStream } = await import('./tags.js');
+  const t = new TagStream();
+  const out = [...t.feed('[emo:alegre] ¡Qué bien que hayas venido hoy! [pensar: *ojalá* se quede un rato] '), ...t.flush()];
+  assert.deepEqual(out.map((s) => s.text), ['¡Qué bien que hayas venido hoy!']);
+  assert.equal(t.takeThought(), 'ojalá se quede un rato');
+  assert.equal(t.takeThought(), null, 'una sola vez por respuesta');
+  const sin = buildSystemPrompt(persona, { userName: 'Prueba', memories: [], adult: false });
+  const con = buildSystemPrompt(persona, { userName: 'Prueba', memories: [], adult: false, thoughts: true });
+  assert.ok(!sin.includes('[pensar:') && con.includes('[pensar: …]'));
+  assert.ok(!buildSystemPrompt(persona, { userName: 'Prueba', memories: [], adult: false, live: true, thoughts: true }).includes('[pensar'),
+    'en vivo no: allí lo que escribe se oye');
+
+  store.forgetAll();
+  await store.saveSettings({ profile: { name: 'Ana', birth_year: 1990, gender: 'mujer' }, thoughts: false });
+  const sent = [];
+  const s = new Session((raw) => sent.push(JSON.parse(raw)), { persona: () => persona, profile: () => ({ name: 'Ana', adult: true }) });
+  s._think('no debería salir');
+  await store.saveSettings({ thoughts: true });
+  s._think('esto sí sale');
+  s._think('y esto no, demasiado pronto');
+  assert.deepEqual(sent.filter((m) => m.type === 'thought').map((m) => m.text), ['esto sí sale']);
+  await store.saveSettings({ thoughts: false });
+});
+
+await prueba('proveedores de pago en el teléfono, y a Anthropic sin temperature ni top_p', async () => {
+  for (const id of ['anthropic', 'xai', 'deepseek', 'qwen', 'cerebras', 'together']) {
+    assert.ok(llm.PRESETS[id] && llm.PRESETS[id].base.startsWith('https://'), id);
+  }
+  const sampling = { temperature: 0.7, top_p: 0.9, max_tokens: 100 };
+  const a = llm.cloudBody({ base: llm.PRESETS.anthropic.base }, 'm', [], sampling);
+  assert.ok(!('temperature' in a) && !('top_p' in a));
+  const g = llm.cloudBody({ base: llm.PRESETS.groq.base }, 'm', [], sampling);
+  assert.equal(g.temperature, 0.7);
+  assert.equal(g.top_p, 0.9);
+  assert.ok(llm.cloudBody({ base: 'https://evilanthropic.com/v1' }, 'm', [], sampling).temperature, 'solo el dominio de verdad');
+});
+
 console.log(fallos ? `\n${fallos} pruebas fallaron` : '\nTodas bien');
 process.exit(fallos ? 1 : 0);

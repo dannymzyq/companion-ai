@@ -75,6 +75,7 @@ export function createApi(core) {
       name: character(), user: profile().name, llm: { ...llm.status(), provider: mode() === 'telefono' ? 'local' : 'gemini' },
       adult: { active: !cloudMode && user.adult && !!(core.persona.adult || {}).enabled },
       onboarded: !!S().onboarded, profile: profile(), cloud: publicCloud(),
+      thoughts: S().thoughts === true,     // Ajustes › Personaje › «Pensamientos en pantalla»
       voice: (voice() || {}).name || '', local_model: llm.isCloud() ? elegidos().cerebro.nombre : llm.status().model,
       voice_engine: eng, voice_engine_name: ENGINES[eng].name, voice_engine_pref: eng, voice_auto: false, voice_reason: '',
       watch: { interval: 7, model: '' },
@@ -122,6 +123,7 @@ export function createApi(core) {
   async function postSetup(body) {
     const changes = {};
     if (body.profile) changes.profile = cleanProfile(body.profile);
+    if (body.thoughts !== undefined && body.thoughts !== null) changes.thoughts = !!body.thoughts;
     if (body.cloud) {
       const preset = String(body.cloud.preset || 'gemini');
       if (!llm.PRESETS[preset]) throw new HttpError(422, 'Proveedor no reconocido.');
@@ -315,6 +317,7 @@ export function createApi(core) {
     'POST /api/voices/custom': () => { throw new HttpError(422, 'Las voces propias se crean en la app de la PC o del Mac: en el teléfono no se pueden clonar voces.'); },
     'GET /api/memory': () => memory(),
     'GET /api/memory/diary': (_b, url) => store.diary(url.searchParams.get('q') || ''),
+    'GET /api/history': (_b, url) => store.history((url.searchParams.get('q') || '').slice(0, 200), Math.max(0, Number(url.searchParams.get('before')) || 0)),
     'DELETE /api/memory': () => { store.forgetAll(); mood.reset(); return { ok: true }; },
     'POST /api/memory/undo': () => { store.undoTidy(); return memory(); },
     // Modo En Casa: el teléfono no sirve la interfaz a otros; la fila se oculta en boot.js.
@@ -495,6 +498,9 @@ export function createApi(core) {
       const mid = Number(decodeURIComponent(path.slice('/api/memory/item/'.length)));
       if (!store.updateMemory(mid, body || {})) return json(400, { detail: 'Recuerdo no válido o no encontrado.' });
       return json(200, store.diary(''));
+    }
+    if (method === 'GET' && /^\/api\/history\/\d+$/.test(path)) {
+      return json(200, store.historyAround(Number(path.slice('/api/history/'.length))));
     }
     if (method === 'DELETE' && path.startsWith('/api/presets/')) {
       const pid = decodeURIComponent(path.slice('/api/presets/'.length));
