@@ -4,7 +4,7 @@ Cada versión se publica como un Release en GitHub con su instalador (`Companion
 nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica la etiqueta (`git tag vX.Y.Z` y
 `git push origin vX.Y.Z`); GitHub Actions crea el instalador y el Release.
 
-## 0.11.2 — sin publicar
+## 0.11.2 — 2026-12-07
 
 - **Comenta tus partidas** (PC; Ajustes › Dispositivos › «Tus partidas»): Counter-Strike 2 y Dota 2 por la Game State
   Integration de Valve, y League of Legends por la API local de la partida.
