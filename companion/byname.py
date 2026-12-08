@@ -10,7 +10,7 @@ privacidad del micrófono (CapabilityAccessManager) marca con LastUsedTimeStop =
 el propio companion ni los navegadores (la interfaz puede ir en uno). Solo Windows: en el Mac no hay modo "call".
 Nada de esto va al registro del companion: ni lo que se dijo ni qué aplicaciones usan el micrófono.
 """
-import os
+import ntpath
 import re
 import sys
 import time
@@ -51,7 +51,7 @@ def _own(exe_path: str) -> bool:
     path = exe_path.replace("#", "\\").lower()
     if path.startswith(str(ROOT).lower() + "\\"):
         return True
-    return os.path.basename(path) in BROWSERS
+    return ntpath.basename(path) in BROWSERS            # rutas de Windows también fuera de Windows (CI)
 
 
 def _apps_on_mic() -> int:
