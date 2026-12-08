@@ -566,6 +566,18 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
     escribe a un `.tmp` y se renombra al final. Si falla, se reintenta a la hora.
   - `forget_all` («Olvidar todo», y también restablecer) borra las copias.
   - Pruebas: `tests/test_copias.py`.
+  - Companion Live (7 dic 2026): `MemoryStore::backup` copia `live_memory.json` en
+    `data\copias\live_memory-AAAAMMDD-HHMMSS.json` al arrancar y tras cada mensaje si toca (20 h, 7 copias);
+    `forget_all` las borra. Pruebas en `rust-live/src/store.rs`.
+- Historial en el teléfono y en Companion Live (7 dic 2026): mismas respuestas que `/api/history` y
+  `/api/history/{id}` de la PC, sin FTS5 (buscan en memoria: términos de `search_terms`, por el principio de palabra y
+  sin tildes). El teléfono guarda ~600 mensajes y Companion Live 400: el historial llega hasta ahí. Los mensajes de
+  Companion Live llevan `id` desde ahora (los guardados antes reciben uno al abrir).
+- Teléfono, 7 dic 2026: «Pensamientos en pantalla» (`tags.js` `takeThought`, `Session._think`, uno cada 40 s, apagado
+  por defecto) y los proveedores de pago de `profile.PRESETS` (`llm.cloudBody`). La app nativa solo manda la clave
+  a sus dominios fijos o al host de `cloud.base` guardado, así que los nuevos no necesitan cambios nativos.
+  `tests/test_movil.py` corre `movil/core/pruebas.mjs` y exige que cada id que nombra `movil/core` exista en
+  `web/index.html` (o lo cree el teléfono).
 - Dependencias y vulnerabilidades (28 nov 2026):
   - `scripts/herramientas/revisar_dependencias.py` consulta OSV con los cinco locks. La CI lo pasa cada lunes
     (`dependencias.yml`).

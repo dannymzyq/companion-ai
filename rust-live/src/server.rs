@@ -193,6 +193,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/personality/custom/{pid}", delete(delete_personality))
         .route("/api/memory", get(get_memory).delete(delete_all_memory))
         .route("/api/memory/diary", get(get_memory_diary))
+        .route("/api/history", get(get_history))
+        .route("/api/history/{message_id}", get(get_history_around))
         .route("/api/memory/item/{mid}", patch(patch_memory_item))
         .route("/api/memory/forget", post(forget_fact))
         .route("/api/backpack", get(export_backpack).post(import_backpack))
@@ -487,6 +489,20 @@ async fn get_memory_diary(
 ) -> Json<Value> {
     let query = q.get("q").map(|s| s.as_str()).unwrap_or("");
     Json(state.store.diary(query))
+}
+
+/// Ajustes › Memoria › Historial con buscador (como /api/history de la PC).
+async fn get_history(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Json<Value> {
+    let query: String = q.get("q").map(|s| s.chars().take(200).collect()).unwrap_or_default();
+    let before = q.get("before").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    Json(state.store.history(&query, before, crate::store::HISTORY_PAGE))
+}
+
+async fn get_history_around(State(state): State<Arc<AppState>>, Path(message_id): Path<u64>) -> Json<Value> {
+    Json(state.store.history_around(message_id, 6))
 }
 
 #[derive(Deserialize)]

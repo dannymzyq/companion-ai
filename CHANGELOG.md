@@ -55,6 +55,12 @@ nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica 
   - «Abrir PC» tiene «Escanear código» (en el iPhone con la cámara; en Android, de momento, pegando el enlace) y abre
     En Casa dentro de la app, en una vista propia que solo acepta el certificado de tu PC.
   - En el iPhone, «Abrir PC» ya no se iba a Safari sin hacer nada, y la ventana flotante vuelve a mostrar al personaje.
+  - También en el teléfono: el historial con buscador, «Pensamientos en pantalla» y los proveedores de pago de la PC
+    (Anthropic, xAI, DeepSeek, Qwen, Cerebras y Together).
+- **Companion Live**: historial con buscador y copia de seguridad diaria de los recuerdos en `data\copias`, como en la
+  PC.
+- **Cerebro en la nube con Anthropic**: ya no manda los ajustes de muestreo que sus modelos actuales rechazan, y si un
+  proveedor pide esperar (429), espera lo que dice.
 - **Modo En Casa sigue a la PC si cambia de IP**: vuelve a abrir la escucha en la nueva en menos de un minuto, sin
   apagarlo y encenderlo.
 - **Companion Live guarda el año de nacimiento** de la bienvenida (antes lo perdía) y lo comprueba como la PC.
