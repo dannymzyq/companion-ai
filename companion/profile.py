@@ -499,6 +499,11 @@ def morning_briefing() -> bool:
     return state.load().get("morning_briefing") is not False
 
 
+def thoughts() -> bool:
+    """¿Deja ver en una burbuja lo que piensa sin decirlo ([pensar: …])? Apagado por defecto (5 dic 2026)."""
+    return state.load().get("thoughts") is True
+
+
 VALID_ACCESSORIES = {"glasses", "headphones", "mug", "sleepcap"}
 MAX_PRESETS = 24
 

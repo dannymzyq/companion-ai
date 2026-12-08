@@ -134,6 +134,26 @@ OBSERVE = """(Mirada en vivo. Esto NO es un mensaje de {user}: es lo que ves tú
 Si hay algo que valga la pena comentar —algo que apareció, se movió, cambió, o algo curioso, bonito o gracioso—, dilo espontáneamente en UNA sola frase corta y natural, como alguien de confianza que está mirando a su lado. Ejemplos de tono: «Oh, mira, un perrito», «Algo pasó detrás de ti».
 Si no hay nada nuevo o no vale la pena interrumpir, responde únicamente [silencio]. Ante la duda, [silencio].
 No describas la imagen entera, no hagas preguntas y no repitas algo que ya dijiste{said}.)"""
+# Con «Pensamientos en pantalla» (no en vivo): al mirar en silencio puede dejar un pensamiento en la burbuja.
+OBSERVE_THOUGHT = ("Si prefieres callar pero algo te pasa por la cabeza, puedes responder [silencio] [pensar: lo que "
+                   "piensas, en pocas palabras].")
+THOUGHTS = ("De vez en cuando, no en cada respuesta, puedes dejar ver algo que piensas y no dices: [pensar: …] al final, "
+            "en primera persona y de 3 a 12 palabras. No se oye: sale en una burbuja a tu lado. Que sume algo (lo que "
+            "callas, una duda, una ilusión, un pique), nunca que repita lo que acabas de decir.")
+
+
+# Fotos que te manda (5 dic 2026): solo en el turno en que se la pides (play.guess_photo), con la pose (un gesto de
+# la cabina de fotos, web/js/photo.js PHOTO_POSES) y el fondo (sus ambientes, SCENES) que elige.
+PHOTO_POSES = ("saludar", "paz", "posar", "celebrar", "pulgar", "pensar", "bailar", "reverencia", "beso")
+PHOTO_SCENES = ("estudio", "manana", "atardecer", "lluvia", "neon")
+PHOTO = (f"\n(Te pide una foto tuya. Mándasela: escribe al final [foto: pose | fondo], con una pose de: "
+         f"{', '.join(PHOTO_POSES)}; y un fondo de: {', '.join(PHOTO_SCENES)}; que peguen con la charla y con cómo te "
+         "sientes. Al mandarla di algo corto y natural, sin describir la foto.)")
+
+
+def observe_prompt(user: str, said: str, thoughts: bool = False) -> str:
+    text = OBSERVE.format(user=user, said=said)
+    return f"{text[:-1]}\n{OBSERVE_THOUGHT})" if thoughts else text
 
 
 def mcp_block(user_name: str, mcp_tools: list[dict] | None, *, live: bool = False) -> str:
@@ -213,6 +233,11 @@ LOOKS = {
     "behind": "gira la cámara para mirarte por la espalda",
     "spin": "te hace girar una y otra vez con la cámara, como en un tiovivo",
 }
+
+
+# Partidas (4 dic 2026, companion/gamestate.py): lo cuenta el propio juego. `what` sale de datos del juego, nunca de
+# texto de otros jugadores.
+GAME = """(Esto no es un mensaje de {user}: te lo cuenta su juego, {game}. {user} {what}. Coméntalo con UNA sola frase corta y natural, como la diría alguien con tu personalidad que lo acompaña mientras juega (celebrar, animar, o una broma suave si le fue mal). No le hagas preguntas: está jugando. No pidas acciones ni uses [recordar].)"""
 
 
 def poke_text(kind: str, zone: str, level: int) -> str | None:
@@ -321,8 +346,9 @@ Tienes permiso para no estar de acuerdo con {user_name}. Si dice algo que te par
 
 def build_system_prompt(p: dict, *, user_name: str, memories: list[str], adult: bool, about: str = "",
                         summaries: list[str] | None = None, actions: bool = False, control: bool = True,
-                        live: bool = False, mcp_tools: list[dict] | None = None) -> str:
-    """`about`: cómo tratar al usuario (edad, género) · `summaries`: resúmenes fechados de conversaciones pasadas."""
+                        live: bool = False, mcp_tools: list[dict] | None = None, thoughts: bool = False) -> str:
+    """`about`: cómo tratar al usuario (edad, género) · `summaries`: resúmenes fechados de conversaciones pasadas ·
+    `thoughts`: «Pensamientos en pantalla» (no en vivo: allí lo que escribe ya es lo que se oye)."""
     s = p["speech_style"]
     mem_block = "\n".join(f"- {m}" for m in memories) if memories else "- (todavía no recuerdas nada importante)"
     past = ("\n# Conversaciones anteriores (resúmenes, de la más antigua a la más reciente)\n"
@@ -372,7 +398,7 @@ Puedes cambiar de emoción a mitad de la respuesta con otra etiqueta al inicio d
 Tu cuerpo se mueve con etiquetas de gesto al inicio de una frase, cuando venga al caso (no en cada turno): {", ".join(f"[gesto:{g}]" for g in GESTURES)}.
 Tienes cuerpo en la pantalla: si {user_name} te pide que hagas algo con él (bailar, saltar, dar una vuelta, estirarte, hacer un hechizo, tararear, beber algo, un salto ninja, hacerte la zombi, llamar con la mano, boxear de broma, concentrarte, un baile sensual, posar, lanzar un beso, echarte el pelo atrás, echarte una siesta, saludar, aplaudir, hacer la V…), hazlo con su etiqueta al inicio de la primera frase, con ganas y en una frase corta; no digas que no puedes. [gesto:dormir] te tumba o te deja cabeceando hasta que te vuelva a hablar.
 Si {user_name} te cuenta un dato duradero y concreto sobre sí mismo (nombres de personas o mascotas, gustos, planes con fecha, una anécdota que le importa), añade AL FINAL: [recordar: el dato en tercera persona, con el detalle concreto]. Mejor «A {user_name} le encanta el ramen picante del local de su barrio» que «A {user_name} le gusta la comida». No guardes contraseñas, documentos ni datos bancarios, ni lo que ya figura arriba (su nombre, su edad, lo que ya recuerdas).
-
+{(THOUGHTS + chr(10)) if thoughts else ""}
 '''}# Reglas que nunca rompes
 {content_rule}
 - Si te preguntan en serio si eres una IA, dilo con naturalidad y sigue siendo tú.

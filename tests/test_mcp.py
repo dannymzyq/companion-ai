@@ -5,13 +5,14 @@ cabecera Accept doble, sin la sesión). `ServidorFalso` exige lo mismo que ellos
 """
 import asyncio
 import json
+import sys
 import unittest
 from unittest import mock
 
 import httpx
 
 from tests import ROOT  # noqa: F401  (fija el entorno de prueba)
-from companion import mcp_client, prompt, session, state
+from companion import actions, diagnostics, mcp_client, prompt, session, state
 from companion.config import settings
 
 URL = "http://127.0.0.1:8765/mcp"
@@ -134,6 +135,82 @@ class ClienteMcp(unittest.TestCase):
         self.assertIn(URL, mcp_client._sessions)
         mcp_client.save(remove_id=self.srv["id"])
         self.assertNotIn(URL, mcp_client._sessions)
+
+
+HA_URL = "http://192.168.1.50:8123/api/mcp"
+HA_TOKEN = "eyJhbGciOiJIUzI1NiJ9.token-de-prueba-de-home-assistant.firma"
+
+
+class CasaInteligente(unittest.TestCase):
+    """Home Assistant (5 dic 2026): un servidor de tu red de casa, con su clave cifrada, y siempre con tarjeta."""
+
+    def setUp(self):
+        mcp_client._sessions.clear()
+        self.server = ServidorFalso()
+        self.auth: list[str | None] = []
+
+        def ha(request):
+            self.auth.append(request.headers.get("authorization"))
+            if request.headers.get("authorization") != f"Bearer {HA_TOKEN}":
+                return httpx.Response(401, text="Unauthorized")
+            return self.server(request)
+
+        p = mock.patch.object(mcp_client, "_transport", httpx.MockTransport(ha))
+        p.start()
+        self.addCleanup(p.stop)
+        state.save(mcp={}, mcp_tokens={})
+        self.addCleanup(state.save, mcp={}, mcp_tokens={})
+        self.addCleanup(mcp_client._sessions.clear)
+
+    def add(self, url=HA_URL, token=HA_TOKEN, **kw):
+        return mcp_client.save(enabled=True, add={"name": "Casa", "url": url, "token": token, **kw})["servers"][-1]
+
+    def test_que_direcciones_valen(self):
+        for url in ("http://192.168.1.50:8123/api/mcp", "http://10.0.0.7:8123/api/mcp", "http://172.20.1.2:8123/x",
+                    "http://homeassistant.local:8123/api/mcp", "http://127.0.0.1:8765/mcp", "http://[fd00::5]:8123/api/mcp"):
+            self.assertEqual(mcp_client._valid_local_url(url), url)
+        for url in ("http://8.8.8.8:8123/api/mcp", "https://casa.ejemplo.com/api/mcp", "http://169.254.169.254/latest",
+                    "http://192.168.1.50.nip.io:8123/api/mcp", "http://0.0.0.0:8123/x", "ftp://192.168.1.50/x",
+                    "http://usuario:clave@192.168.1.50:8123/api/mcp", "http://192.168.1.50:8299/api/setup"):
+            with self.assertRaises(ValueError, msg=url):
+                mcp_client._valid_local_url(url)
+
+    def test_la_clave_va_cifrada_en_cabecera_y_nunca_vuelve(self):
+        srv = self.add(token=f"Bearer {HA_TOKEN}", read_only=True)
+        self.assertEqual(srv["has_token"], True)
+        self.assertTrue(srv["lan"])
+        self.assertFalse(srv["read_only"])                          # lo de la red, siempre con tarjeta
+        self.assertNotIn(HA_TOKEN, json.dumps(mcp_client.config()))
+        self.assertNotIn("token", json.dumps(state.load()["mcp"]))
+        self.assertEqual(state.load()["mcp_tokens"], {srv["id"]: HA_TOKEN})
+        if sys.platform == "win32":
+            self.assertNotIn(HA_TOKEN, state.STATE_FILE.read_text(encoding="utf-8"))
+        errors: dict = {}
+        tools = asyncio.run(mcp_client.list_tools(errors))
+        self.assertEqual((errors, [t["name"] for t in tools]), ({}, ["buscar_nota"]))
+        self.assertFalse(tools[0]["read_only"])
+        self.assertEqual(set(self.auth), {f"Bearer {HA_TOKEN}"})
+        req = actions.prepare("mcp", ["Casa:buscar_nota", '{"texto": "luz"}'])
+        self.assertFalse(req.target["read_only"])
+        self.assertIn(HA_TOKEN, diagnostics._secrets())              # el informe la taparía si apareciera
+
+    def test_sin_clave_o_con_otra(self):
+        srv = self.add(token="")
+        errors: dict = {}
+        asyncio.run(mcp_client.list_tools(errors))
+        self.assertIn("necesita una", errors[srv["id"]])
+        self.assertEqual(self.auth, [None])
+        with self.assertRaises(ValueError):
+            self.add(token="clave con espacios dentro")
+
+    def test_quitarlo_borra_su_clave(self):
+        srv = self.add()
+        local = mcp_client.save(add={"name": "notas", "url": URL, "read_only": True})["servers"][-1]
+        self.assertTrue(local["read_only"])                         # en esta PC sí puede ir sin tarjeta
+        self.assertFalse(local["lan"])
+        mcp_client.save(remove_id=srv["id"])
+        self.assertEqual(state.load()["mcp_tokens"], {})
+        self.assertEqual([s["id"] for s in mcp_client.config()["servers"]], [local["id"]])
 
 
 class HerramientasEnElPrompt(unittest.TestCase):

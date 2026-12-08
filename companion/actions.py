@@ -156,6 +156,13 @@ def history(n: int = 30) -> list[dict]:
 
 
 # ---------------------------------------------------------------- utilidades
+# «Sí» o «no» dichos (o escritos, ya pasados por _plain) mientras hay una tarjeta de permiso abierta: responden a
+# la tarjeta. «Para» detiene el control de una ventana. Los usan la sesión normal y la «En vivo».
+SAID_YES = re.compile(r"^(si|dale|hazlo|adelante|ok|okey|okay|vale|claro|de acuerdo|permitir|permitelo|permito|acepto|venga|va|por favor)\b")
+SAID_NO = re.compile(r"^(no|nop|cancela|cancelala|cancelalo|niegala|niego|mejor no|dejalo|deja)\b")
+SAID_STOP = re.compile(r"^(para|parar|paralo|detente|deten|stop|basta|alto|cancela|quieto|quieta|suelta)\b")
+
+
 def _plain(s: str) -> str:
     s = unicodedata.normalize("NFD", str(s).strip().lower())
     return re.sub(r"\s+", " ", "".join(c for c in s if unicodedata.category(c) != "Mn"))

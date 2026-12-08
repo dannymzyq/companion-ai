@@ -3,7 +3,9 @@
     python scripts/herramientas/revisar_dependencias.py
 
 Revisa requirements.lock, requirements-mac.lock, voz/requirements.lock, voz/requirements-mac.lock y
-rust-live/Cargo.lock. Falla (código 1) si aparece una que no esté aceptada, con su motivo, en
+rust-live/Cargo.lock, y las librerías de JavaScript que no tienen lock porque su versión va fijada en el script que
+las descarga: Electron (instalar_escritorio.ps1), three.js y three-vrm (setup.ps1 y movil/scripts/vendor.sh).
+Falla (código 1) si aparece una que no esté aceptada, con su motivo, en
 scripts/herramientas/dependencias_aceptadas.txt. Los avisos informativos de RustSec («sin mantenimiento») se enseñan
 pero no hacen fallar.
 
@@ -26,6 +28,14 @@ LOCKS = {
     "voz/requirements-mac.lock": "PyPI",
     "rust-live/Cargo.lock": "crates.io",
 }
+# Las de JavaScript: (paquete de npm, expresión que saca la versión del script). Si una deja de encontrarse (alguien
+# cambió el script), la revisión falla en vez de dejar de mirarla sin avisar.
+NPM_PINS = {
+    "scripts/instalacion/instalar_escritorio.ps1": [("electron", r'\$Version = "([0-9][0-9.]*)"')],
+    "scripts/instalacion/setup.ps1": [("three", r'(?m)^\$three = "([0-9][0-9.]*)"'),
+                                      ("@pixiv/three-vrm", r'(?m)^\$vrm = "([0-9][0-9.]*)"')],
+    "movil/scripts/vendor.sh": [("three", r"(?m)^THREE=([0-9][0-9.]*)"), ("@pixiv/three-vrm", r"\bVRM=([0-9][0-9.]*)")],
+}
 API = "https://api.osv.dev/v1"
 
 
@@ -44,6 +54,21 @@ def pins(lock: str, ecosystem: str) -> list[tuple[str, str]]:
         if name and version and re.search(r'(?m)^source = "registry\+', block):
             out.append((name.group(1), version.group(1)))
     return out
+
+
+def npm_pins() -> tuple[list[tuple[str, str, str]], list[str]]:
+    """(script, paquete, versión) de cada librería de JavaScript, y lo que no se encontró."""
+    found, missing = [], []
+    for script, specs in NPM_PINS.items():
+        path = ROOT / script
+        text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+        for name, pattern in specs:
+            m = re.search(pattern, text)
+            if m:
+                found.append((script, name, m.group(1)))
+            else:
+                missing.append(f"{name} en {script}")
+    return found, missing
 
 
 def call(path: str, body: dict | None = None) -> dict:
@@ -96,8 +121,14 @@ def main() -> int:
     for lock, ecosystem in LOCKS.items():
         for name, version in pins(lock, ecosystem):
             where.setdefault((ecosystem, name, version), []).append(lock)
+    js, missing = npm_pins()
+    for script, name, version in js:
+        where.setdefault(("npm", name, version), []).append(script)
+    if missing:
+        print("No encontré la versión fijada de:", "; ".join(missing), "(¿cambió el script? actualiza NPM_PINS)")
+        return 1
     keys = list(where)
-    print(f"Paquetes revisados: {len(keys)} en {len(LOCKS)} locks")
+    print(f"Paquetes revisados: {len(keys)} en {len(LOCKS)} locks y {len(NPM_PINS)} scripts de descarga")
     hits: dict[tuple[str, str, str], list[str]] = {}
     for i in range(0, len(keys), 500):
         chunk = keys[i:i + 500]

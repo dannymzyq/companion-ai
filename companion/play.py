@@ -98,6 +98,27 @@ _GAMES = [
 ]
 
 
+# «Mándame una foto tuya», «hazte un selfie», «¿me pasas una foto?» (5 dic 2026, fotos que te manda ella). Solo si la
+# pide para ella: «envíame la foto que te pasé» o «mira esta foto» no cuentan.
+_PIC = r"(?:foto|fotito|fotico|fotografia|selfie|selfi|autofoto)s?"
+_ART = r"(?:(?:una|otra|alguna|algun|un)\s+)?"
+_PHOTO = re.compile(
+    r"\b(?:selfie|selfi|autofoto)s?\b"
+    rf"|\b{_PIC}\s+(?:tuyas?|de\s+ti)\b"
+    rf"|\b(?:mand|envi|pas|ensen)a(?:me|nos)?\s+{_ART}{_PIC}\b"
+    rf"|\b(?:me|nos)\s+(?:mandas|envias|pasas|ensenas|mandarias|enviarias|pasarias)\s+{_ART}{_PIC}\b"
+    rf"|\b(?:hazte|sacate|tomate|hacerte|sacarte|tomarte|te\s+(?:hagas|saques|tomes|haces|sacas|tomas))\s+{_ART}{_PIC}\b")
+_NOT_PHOTO = re.compile(r"\b(?:no|nunca|ni)\s+(?:me\s+|te\s+)?(?:mandes|envies|pases|ensenes|hagas|saques|tomes)\b")
+
+
+def guess_photo(text: str | None) -> bool:
+    """¿Le pide una foto suya? Entonces el turno le recuerda la etiqueta [foto: pose | fondo] (prompt.PHOTO)."""
+    if not text:
+        return False
+    t = _plain(text)
+    return bool(_PHOTO.search(t)) and not _NOT_PHOTO.search(t)
+
+
 def guess_game(text: str | None) -> str | None:
     """¿El usuario pide claramente empezar uno de los minijuegos integrados?"""
     if not text:

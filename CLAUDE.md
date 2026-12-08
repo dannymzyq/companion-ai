@@ -23,7 +23,8 @@ RTX 3050 4 GB. MacBook M5 Pro 24 GB (sesión «Mac — Companion para Mac», que
 - Instalar: `instalar.ps1` (uv y Python 3.13 en `runtime\`, `.venv`, `voz\.venv`, Electron, Whisper, Piper, F5). En esta
   PC `.venv` es el de ComfyUI: rehacerlo detiene el companion (solo si el usuario lo pide).
 - Servidor: `.venv\Scripts\python.exe -m companion` (8200 o `PORT` de `.env`). `iniciar.ps1 -SinVentana` sin ventana.
-- **Pruebas rápidas tras cada cambio:** `.venv\Scripts\python.exe -m unittest discover -s tests -t .`
+- **Pruebas rápidas tras cada cambio:** `.venv\Scripts\python.exe -m unittest discover -s tests -t .` (incluyen las
+  de JS de `tests/js/`, con el Node de Electron).
 - Pruebas completas en `scripts\pruebas\` contra el servidor aislado (8201, `data\prueba`; `--local` usa Ollama).
   Si una prueba se comporta como el código anterior, sospecha de JavaScript en caché.
 - El panel de navegador de Claude bloquea el micrófono: ahí se prueba escribiendo; micrófono simulado con
@@ -73,8 +74,8 @@ RTX 3050 4 GB. MacBook M5 Pro 24 GB (sesión «Mac — Companion para Mac», que
 - Personaje siempre adulto. Los temas +18 solo con el cerebro local (`prompt.adult_active`), nunca con la nube (tampoco
   si la nube cae al local); no quites `ADULT_HARD_LIMITS`.
 - Personajes y voces sin etiquetas de género en la interfaz. El modelo de Mika está retirado: no lo vuelvas a ofrecer.
-- Etiquetas `[emo:…]`, `[gesto:…]`, `[recordar: …]`, `[accion: …]`: una emoción o gesto nuevo va en `prompt.py`,
-  `avatar.js`, `orb.js` (y efectos en `effects.js`).
+- Etiquetas `[emo:…]`, `[gesto:…]`, `[recordar: …]`, `[accion: …]`, `[pensar: …]`, `[foto: …]`: una emoción o gesto nuevo va en `prompt.py`,
+  `web/js/avatar/emotions.js` o `gestures.js`, `orb.js` (y efectos en `effects.js`).
 - Poses en convención VRM 1.0 (los 0.x invierten X y Z); los brazos se escriben para el izquierdo y se reflejan.
 - Animaciones solo CC0 o equivalentes (no Mixamo, Bandai Namco, LAFAN1). 100STYLE exige citar «The 100STYLE Dataset - Ian Mason».
 - El prompt de sistema no lleva nada que cambie por turno (va en `turn_context` o en el último mensaje).

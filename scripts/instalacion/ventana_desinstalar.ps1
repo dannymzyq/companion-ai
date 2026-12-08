@@ -99,7 +99,7 @@ $w, $e = Cargar-Ventana $xaml
 
 # ---------------------------------------------------------------- qué hay y cuánto ocupa (se calcula aparte)
 $grupos = [ordered]@{
-    Programa    = @{ Texto = "Python propio, librerías y app de escritorio"; Rutas = @("runtime", ".venv", "desktop\electron", "web\vendor") }
+    Programa    = @{ Texto = "Python propio, librerías y app de escritorio"; Rutas = @("runtime", ".venv", "desktop\electron", "web\vendor", "models\significado", "models\reconocer_voz") }
     Oido        = @{ Texto = "El oído (Whisper)"; Rutas = @("models\whisper") }
     VozLigera   = @{ Texto = "Voz ligera (Piper)"; Rutas = @("models\piper") }
     VozCompleta = @{ Texto = "Voz completa (PyTorch y F5-TTS)"; Rutas = @("voz\.venv", "voz\modelos") }

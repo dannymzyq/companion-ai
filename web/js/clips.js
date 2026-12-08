@@ -53,7 +53,7 @@ function canonicalizeTrack(arr) {
   return out;
 }
 
-function decodeClipsBin(buf) {
+export function decodeClipsBin(buf) {          // exportada para tests/js/pruebas_web.mjs
   const bytes = new Uint8Array(buf);
   if (bytes.length < 8 || bytes[0] !== 0x43 || bytes[1] !== 0x4c || bytes[2] !== 0x50 || bytes[3] !== 0x42) {
     throw new Error('Formato clips.bin inválido');

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from companion import actions, control, focus, gemini_live, prompt, realtime, server, session, state
+from companion import actions, control, focus, gemini_live, prompt, server, session, state
 
 
 class FakeWS:

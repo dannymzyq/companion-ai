@@ -59,6 +59,7 @@
 
   <footer>
     <section id="captions" aria-live="polite">
+      <p id="thought-line" class="thought" hidden></p>
       <p id="user-line"></p>
       <p id="mika-line"></p>
     </section>
@@ -308,10 +309,31 @@
                 </div>
                 <label class="row set">
                   <span><b>Resumen matutino</b><button class="info" data-tip="tip-brief" aria-label="Qué es esto">i</button>
-                    <small class="tip" id="tip-brief" hidden>Al abrir por primera vez en el día te saluda recordando tus avisos pendientes y tu racha.</small></span>
+                    <small class="tip" id="tip-brief" hidden>Al abrir por primera vez en el día te saluda recordando tus avisos pendientes y tu racha. Abajo puedes añadir el tiempo y tu calendario.</small></span>
                   <input type="checkbox" id="morning-briefing" class="switch" checked>
                 </label>
               </div>
+              <div class="set" id="briefing-extra" hidden>
+                <div class="set-head"><b>En el resumen, también</b><button class="info" data-tip="tip-brief-extra" aria-label="Qué es esto">i</button></div>
+                <p class="tip" id="tip-brief-extra" hidden>Los dos son opcionales. El tiempo sale de Open-Meteo (gratis y sin cuenta): solo le llega tu ciudad. El calendario se lee con su enlace privado en formato iCal (Google Calendar: Configuración › tu calendario › «Dirección secreta en formato iCal»; Outlook: Calendario › Compartir › Publicar › ICS). Ese enlace se guarda cifrado en esta PC y no vuelve a mostrarse.</p>
+                <div class="line">
+                  <input id="briefing-city" type="text" class="inline-input" maxlength="80" placeholder="Tu ciudad, para el tiempo" aria-label="Tu ciudad, para el tiempo" autocomplete="off">
+                  <button type="button" id="briefing-city-save" class="mini primary-mini">Guardar</button>
+                </div>
+                <div class="line" id="briefing-ics-row">
+                  <input id="briefing-ics" type="password" class="inline-input" placeholder="Enlace privado de tu calendario (iCal)" aria-label="Enlace privado de tu calendario" autocomplete="off" spellcheck="false">
+                  <button type="button" id="briefing-ics-save" class="mini primary-mini">Conectar</button>
+                </div>
+                <div class="line" id="briefing-ics-on" hidden>
+                  <span>Calendario conectado: te dirá lo que tienes cada día.</span>
+                  <button type="button" id="briefing-ics-remove" class="mini">Quitar</button>
+                </div>
+              </div>
+              <label class="row set" id="thoughts-row" hidden>
+                <span><b>Pensamientos en pantalla</b><button class="info" data-tip="tip-thoughts" aria-label="Qué es esto">i</button>
+                  <small class="tip" id="tip-thoughts" hidden>De vez en cuando deja ver en una burbuja algo que piensa y no dice en voz alta, también mientras mira tu pantalla en silencio. Como mucho uno cada 40 segundos. No funciona en el modo En vivo.</small></span>
+                <input type="checkbox" id="thoughts-on" class="switch">
+              </label>
               <div class="set">
                 <div class="set-head"><b>Accesorios 3D</b></div>
                 <div id="accessory-chips" class="chips"></div>
@@ -542,6 +564,31 @@
                   <option value="CapsLock">Bloq Mayús</option>
                 </select></div>
               </div>
+              <div class="set" id="byname-set" hidden>
+                <div class="set-head"><b>Solo si la nombras</b><button class="info" data-tip="tip-byname" aria-label="Qué es esto">i</button></div>
+                <p class="tip" id="tip-byname" hidden>Para jugar con amigos en Discord u otra llamada: solo contesta cuando dices «<span class="ob-name">Mika</span>» o justo después de hablar con ella, y una voz cualquiera no la interrumpe. «Durante una llamada» se activa solo mientras otra aplicación usa el micrófono (no cuentan los navegadores). En el modo «En vivo» no se usa: el audio va directo al proveedor.</p>
+                <div class="picker"><select id="byname-mode" aria-label="Cuándo contesta">
+                  <option value="off">Contesta a todo</option>
+                  <option value="call">Durante una llamada, solo si la nombras</option>
+                  <option value="always">Siempre, solo si la nombras</option>
+                </select></div>
+                <small class="state-line" id="byname-state"></small>
+              </div>
+              <div class="set" id="voiceprint-set" hidden>
+                <div class="set-head"><b>Reconocer tu voz</b><button class="info" data-tip="tip-voiceprint" aria-label="Qué es esto">i</button></div>
+                <p class="tip" id="tip-voiceprint" hidden>Solo contesta a tu voz, no a la tele, a un vídeo ni a otras personas de la habitación, y solo tu voz la interrumpe. Lees cuatro frases y se guarda una huella de tu voz, cifrada y solo en esta PC (las grabaciones no se guardan). Las frases muy cortas («sí», «para») valen justo después de hablar con ella o si la nombras. Usa un modelo pequeño en el procesador. En el modo «En vivo» no se usa: el audio va directo al proveedor.</p>
+                <label class="row" id="voiceprint-row">
+                  <span><b>Solo contestar a mi voz</b><small class="state-line" id="voiceprint-state"></small></span>
+                  <input type="checkbox" id="voiceprint-on" class="switch">
+                </label>
+                <ol class="voice-phrases" id="voiceprint-phrases" hidden></ol>
+                <div class="buttons buttons-inline">
+                  <button type="button" id="voiceprint-install" class="ghost" hidden>Descargar el modelo (25 MB)</button>
+                  <button type="button" id="voiceprint-record" class="ghost" hidden>Grabar mi voz</button>
+                  <button type="button" id="voiceprint-cancel" class="ghost" hidden>Cancelar</button>
+                  <button type="button" id="voiceprint-forget" class="ghost" hidden>Borrar mi voz</button>
+                </div>
+              </div>
               <div class="set">
                 <div class="set-head"><b>Cámara</b><button class="info" data-tip="tip-cam" aria-label="Qué es esto">i</button></div>
                 <p class="tip" id="tip-cam" hidden>La cámara que se enciende con el botón de cámara para que te vea.</p>
@@ -645,6 +692,23 @@
                 <input type="checkbox" id="float-fade" class="switch">
               </label>
             </div>
+            <div class="set-card" id="games-card" hidden>
+              <div class="card-head">
+                <h3>Tus partidas</h3>
+                <small id="sum-partidas" class="card-meta"></small>
+              </div>
+              <p class="note">Comenta lo que pasa en tus partidas con los datos oficiales del juego: no mira tu pantalla ni lee la memoria del juego. Nunca habla encima de ti.</p>
+              <div id="games-list"></div>
+              <div class="set">
+                <div class="set-head"><b>Qué comenta</b><button class="info" data-tip="tip-games-level" aria-label="Qué es esto">i</button></div>
+                <p class="tip" id="tip-games-level" hidden>Lo importante: ganar o perder la partida, un triple o más, una racha larga. Normal: además, el inicio de la partida, las rachas de rondas y el MVP. Con el cerebro en la nube solo comenta lo importante, porque cada comentario gasta una petición.</p>
+                <div class="picker"><select id="games-level" aria-label="Qué comenta de tus partidas">
+                  <option value="normal">Normal</option>
+                  <option value="importante">Solo lo importante</option>
+                </select></div>
+              </div>
+              <p class="note" id="games-dota-note" hidden>Dota 2 solo manda datos si añades <code>-gamestateintegration</code> en sus opciones de lanzamiento (Steam › Dota 2 › Propiedades).</p>
+            </div>
           </section>
 
           <!-- TAB 4: Acciones y Memoria -->
@@ -701,6 +765,15 @@
                 <h3>Diario de recuerdos y avisos</h3>
                 <small id="sum-memoria" class="card-meta">Búsqueda instantánea, fijado 📌 y edición</small>
               </div>
+              <label class="row set" id="meaning-row" hidden>
+                <span><b>Recordar también por significado</b><button class="info" data-tip="tip-meaning" aria-label="Qué es esto">i</button>
+                  <small class="tip" id="tip-meaning" hidden>Además de por palabras, busca entre los recuerdos antiguos los que tratan de lo mismo que dices aunque no compartan palabras («la gata no para de maullar» trae a Luna). Usa un modelo pequeño en el procesador de esta PC: nada sale de ella.</small>
+                  <small class="state-line" id="meaning-state"></small></span>
+                <input type="checkbox" id="meaning-on" class="switch">
+              </label>
+              <div class="buttons buttons-inline" id="meaning-install-row" hidden>
+                <button type="button" id="meaning-install" class="ghost">Descargar el modelo</button>
+              </div>
               <div class="set">
                 <div class="picker">
                   <input type="text" id="memory-search" placeholder="Buscar en recuerdos y charlas pasadas…" aria-label="Buscar en recuerdos">
@@ -715,19 +788,37 @@
               </div>
             </div>
 
+            <div class="set-card" id="history-card" hidden>
+              <div class="card-head">
+                <h3>Historial de conversaciones</h3>
+                <small id="history-meta" class="card-meta">Cada mensaje, guardado solo en esta PC</small>
+              </div>
+              <div class="set">
+                <div class="picker">
+                  <input type="search" id="history-search" placeholder="Buscar en las conversaciones…" aria-label="Buscar en el historial de conversaciones">
+                </div>
+                <div id="history-list" class="memory-list history-list" aria-live="polite"></div>
+                <div class="buttons buttons-inline">
+                  <button type="button" id="history-more" class="ghost" hidden>Ver anteriores</button>
+                </div>
+              </div>
+            </div>
+
             <div class="set-card">
               <div class="card-head">
-                <h3>Herramientas MCP locales (avanzado)</h3>
-                <small class="card-meta">Solo 127.0.0.1 / localhost</small>
+                <h3>Herramientas MCP y casa inteligente (avanzado)</h3>
+                <small class="card-meta">En esta PC o en tu red de casa</small>
               </div>
               <label class="row set">
-                <span><b>Activar puente MCP local</b><small>Conecta herramientas locales (ej. notas o calendario local) con confirmación.</small></span>
+                <span><b>Activar puente MCP</b><button class="info" data-tip="tip-mcp" aria-label="Qué es esto">i</button><small>Conecta herramientas de esta PC o de tu red (por ejemplo, Home Assistant para las luces), siempre con tu permiso.</small>
+                  <small class="tip" id="tip-mcp" hidden>Home Assistant: añade la integración «Model Context Protocol Server», usa la dirección http://IP-de-tu-Home-Assistant:8123/api/mcp y, como clave, un token de acceso de larga duración (tu perfil › Seguridad). Lo que pida a un servidor de tu red, como encender una luz, sale siempre en una tarjeta para que lo apruebes. La clave se guarda cifrada en esta PC y no vuelve a mostrarse. Nunca se conecta a servidores de internet.</small></span>
                 <input type="checkbox" id="mcp-on" class="switch">
               </label>
               <div id="mcp-list" class="memory-list"></div>
               <div class="line" style="gap:8px;flex-wrap:wrap">
                 <input id="mcp-name" type="text" class="inline-input" style="max-width:130px" maxlength="24" placeholder="Nombre">
-                <input id="mcp-url" type="url" class="inline-input" placeholder="http://127.0.0.1:8765/mcp">
+                <input id="mcp-url" type="url" class="inline-input" placeholder="http://192.168.1.50:8123/api/mcp" autocomplete="off" spellcheck="false">
+                <input id="mcp-token" type="password" class="inline-input" placeholder="Clave o token (si lo pide)" autocomplete="off" spellcheck="false" aria-label="Clave o token del servidor (opcional)">
                 <button type="button" id="mcp-add" class="mini">Añadir</button>
               </div>
             </div>
@@ -756,6 +847,12 @@
                 <small class="card-meta">Diagnóstico en vivo de cada módulo</small>
               </div>
               <dl id="health"></dl>
+              <p class="note" id="report-note" hidden>Para pedir ayuda: versión, sistema, piezas y los últimos avisos del registro. Sin claves, recuerdos, conversación, tu nombre ni direcciones IP.</p>
+              <div class="buttons buttons-inline" id="report-row" hidden>
+                <button type="button" id="report-copy" class="mini primary-mini">Copiar informe</button>
+                <button type="button" id="report-show" class="mini">Ver qué lleva</button>
+              </div>
+              <pre id="report-text" class="report-text" hidden></pre>
             </div>
 
             <div class="set-card">
@@ -808,6 +905,16 @@
     <span><b id="control-title"></b><small id="control-text"></small></span>
     <button id="control-stop">Parar (Esc)</button>
   </div>
+
+  <!-- Fotos que te manda (web/js/fotos.js): la hace la cabina de fotos y se queda en este equipo -->
+  <figure id="sent-photo" hidden>
+    <figcaption id="sent-photo-title"></figcaption>
+    <img id="sent-photo-img" alt="La foto que te mandó">
+    <div class="sent-photo-buttons">
+      <button type="button" id="sent-photo-save" class="mini primary-mini">Guardar</button>
+      <button type="button" id="sent-photo-close" class="mini">Cerrar</button>
+    </div>
+  </figure>
 
   <div id="drop" hidden><p>Suelta el modelo <b>.vrm</b></p></div>
   <div id="toast" hidden></div>

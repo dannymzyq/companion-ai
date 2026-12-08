@@ -101,6 +101,11 @@ if ($Voz -eq "auto") { $Voz = if ([double]$gb -ge 3.5) { "ambas" } else { "liger
 
 Paso oido "El oído (Whisper)"
 & $py scripts\instalacion\preparar_recursos.py --oido; Comprobar "descargar el oído"
+# Memoria por significado (companion/meaning.py): si no se puede bajar, la instalación sigue y el companion busca los
+# recuerdos solo por palabras; se puede bajar luego desde Ajustes › Memoria.
+Paso significado "Memoria por significado (122 MB)"
+& $py scripts\instalacion\preparar_recursos.py --significado
+if ($LASTEXITCODE -ne 0) { Write-Warning "No pude descargar el modelo de la memoria por significado: lo puedes bajar luego en Ajustes › Memoria." }
 if ($Voz -in "ligera", "ambas") {
     Paso ligera "Voz ligera (Piper)"
     & $py scripts\instalacion\preparar_recursos.py --ligera; Comprobar "descargar la voz ligera"

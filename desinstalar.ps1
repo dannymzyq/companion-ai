@@ -2,7 +2,9 @@
 # ventana para elegir qué quitar. Desde una terminal:
 #   powershell -ExecutionPolicy Bypass -File desinstalar.ps1 [-Programa] [-Oido] [-VozLigera] [-VozCompleta]
 #              [-Accesos] [-ModelosOllama] [-Datos] [-Carpeta]
-#   -Programa       Python propio, librerías, app de escritorio y librerías 3D (se vuelven a bajar al instalar)
+#   -Programa       Python propio, librerías, app de escritorio, librerías 3D y los modelos de la memoria por
+#                   significado y de reconocer tu voz (models\significado, models\reconocer_voz): se vuelven a
+#                   bajar al instalar (el de tu voz, desde Ajustes; tu huella sigue en data)
 #   -Oido           models\whisper              -VozLigera  models\piper
 #   -VozCompleta    voz\.venv y voz\modelos      -Accesos    escritorio, menú Inicio y Aplicaciones instaladas
 #   -ModelosOllama  los modelos locales del catálogo del companion (Ollama, el programa, se queda)
@@ -75,7 +77,8 @@ if ($Accesos) {
     Write-Host "Accesos directos quitados."
 } else { Marca omitido accesos }
 
-if ($Programa) { Marca paso programa; Quitar "runtime", ".venv", "desktop\electron", "web\vendor"
+if ($Programa) { Marca paso programa; Quitar "runtime", ".venv", "desktop\electron", "web\vendor", "models\significado",
+        "models\reconocer_voz"
     Get-ChildItem $raiz -Directory -Recurse -Filter "__pycache__" -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notlike "*\.venv\*" } | ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
 else { Marca omitido programa }

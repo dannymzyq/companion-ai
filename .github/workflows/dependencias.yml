@@ -1,4 +1,5 @@
-# Vulnerabilidades conocidas en las versiones fijadas (OSV): cada lunes, al cambiar un lock y a mano. Si aparece una
+# Vulnerabilidades conocidas en las versiones fijadas (OSV): cada lunes, al cambiar un lock o la versión de Electron o
+# three.js, y a mano. Si aparece una
 # nueva, el trabajo falla y GitHub avisa por correo. Las aceptadas, con su motivo, están en
 # scripts/herramientas/dependencias_aceptadas.txt. Solo usa la biblioteca estándar de Python: no instala nada.
 name: Dependencias
@@ -12,6 +13,9 @@ on:
       - "requirements*.lock"
       - "voz/requirements*.lock"
       - "rust-live/Cargo.lock"
+      - "scripts/instalacion/instalar_escritorio.ps1"
+      - "scripts/instalacion/setup.ps1"
+      - "movil/scripts/vendor.sh"
       - "scripts/herramientas/revisar_dependencias.py"
       - "scripts/herramientas/dependencias_aceptadas.txt"
   workflow_dispatch:
@@ -23,7 +27,7 @@ jobs:
   osv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Buscar vulnerabilidades conocidas
         run: python3 scripts/herramientas/revisar_dependencias.py

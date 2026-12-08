@@ -75,6 +75,7 @@ descargar, avisa e instala las últimas compatibles con `requirements.txt`.
 | Librerías 3D de la interfaz y app de escritorio (Electron) | `web\vendor`, `desktop\electron` | 0,3 GB |
 | Oído: Whisper large-v3-turbo | `models\whisper` | 1,5 GB |
 | Voz ligera: Piper (corre en el procesador) | `models\piper` | 0,4 GB |
+| Memoria por significado: MiniLM multilingüe (corre en el procesador) | `models\significado` | 0,13 GB |
 | Voz completa: PyTorch + F5-TTS y su modelo (solo con tarjeta NVIDIA) | `voz\.venv`, `voz\modelos` | 4,9 GB |
 | Cerebro local: Ollama y el modelo recomendado para la tarjeta | programa del sistema | 1 a 6 GB |
 

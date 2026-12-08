@@ -76,7 +76,7 @@ class EnCasa(unittest.TestCase):
         tel = self.phone(headers={"Authorization": f"Bearer {TOKEN}"})
         self.assertEqual(tel.get("/api/config").status_code, 200)
         self.assertEqual(tel.get("/api/memory").status_code, 200)
-        for path in ("/api/backpack", "/api/pairing", "/api/mcp"):
+        for path in ("/api/backpack", "/api/pairing", "/api/mcp", "/api/history", "/api/history/1", "/api/diagnostics"):
             self.assertEqual(tel.get(path).status_code, 403, path)
         self.assertEqual(tel.post("/api/memory/forget", json={"fact": MEMORY}).status_code, 403)
         self.assertEqual(tel.post("/api/setup/reset").status_code, 403)

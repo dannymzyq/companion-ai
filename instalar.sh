@@ -108,6 +108,9 @@ if [ "$VOZ" = auto ]; then if awk "BEGIN{exit !($GB >= 3.5)}"; then VOZ=ambas; e
 
 paso oido "El oido (Whisper)"
 "$PY" scripts/instalacion/preparar_recursos.py --oido
+# Memoria por significado: si no se puede bajar, se sigue (se baja luego en Ajustes > Memoria)
+paso significado "Memoria por significado (122 MB)"
+"$PY" scripts/instalacion/preparar_recursos.py --significado || echo "No pude descargar el modelo de la memoria por significado: lo puedes bajar luego en Ajustes > Memoria."
 case "$VOZ" in
   ligera|ambas) paso ligera "Voz ligera (Piper)"; "$PY" scripts/instalacion/preparar_recursos.py --ligera ;;
   *) marca omitido ligera ;;

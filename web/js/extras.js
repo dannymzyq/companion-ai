@@ -7,6 +7,7 @@
 //   · Puente MCP local opt-in + Actualización verificada en 1 clic
 // Todo el contenido dinámico usa exclusivamente textContent / createElement (cero innerHTML con datos del servidor).
 import { ACCESSORY_LIST } from './props.js';
+import { initBriefing } from './resumen.js';
 
 const $ = (id) => document.getElementById(id);
 const ACC_KEY = 'companion.accessories';
@@ -672,7 +673,8 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
       const count = tools.filter((t) => (t.server_id && t.server_id === srv.id) || t.server_name === srv.name || t.server === srv.name).length;
       const detail = srv.command ? [srv.command, ...(srv.args || [])].join(' ') : (srv.url || '');
       const err = st.enabled && (st.errors || {})[srv.id];
-      s.textContent = `${detail ? detail + ' · ' : ''}${err || `${count} herramientas`}`;
+      const marks = [srv.lan ? 'tu red, siempre con permiso' : '', srv.has_token ? 'con clave' : ''].filter(Boolean);
+      s.textContent = [detail, ...marks, err || `${count} herramientas`].filter(Boolean).join(' · ');
       const del = document.createElement('button');
       del.type = 'button';
       del.textContent = '✕';
@@ -691,7 +693,7 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
     });
     if (!rows.length) {
       const empty = document.createElement('div');
-      empty.textContent = 'Ningún servidor MCP local añadido (solo 127.0.0.1 / localhost).';
+      empty.textContent = 'Ningún servidor añadido (de esta PC o de tu red de casa, nunca de internet).';
       rows.push(empty);
     }
     list.replaceChildren(...rows);
@@ -711,18 +713,20 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
   }
   if ($('mcp-add')) {
     $('mcp-add').onclick = async () => {
-      const nameEl = $('mcp-name'), urlEl = $('mcp-url');
+      const nameEl = $('mcp-name'), urlEl = $('mcp-url'), tokenEl = $('mcp-token');
       const name = (nameEl && nameEl.value.trim()) || 'local';
       const raw = (urlEl && urlEl.value.trim()) || '';
-      if (!raw) { toast('Escribe la dirección local del servidor MCP (http://127.0.0.1:…).', true); return; }
+      const token = (tokenEl && tokenEl.value.trim()) || '';
+      if (!raw) { toast('Escribe la dirección del servidor MCP (de esta PC o de tu red, como http://192.168.1.50:8123/api/mcp).', true); return; }
       try {
         const st = await jfetch('/api/mcp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: true, add: { name, url: raw } }),
+          body: JSON.stringify({ enabled: true, add: { name, url: raw, token } }),
         });
         if (nameEl) nameEl.value = '';
         if (urlEl) urlEl.value = '';
+        if (tokenEl) tokenEl.value = '';                 // la clave no se queda en la página
         refreshMcp();
         const added = (st.servers || [])[(st.servers || []).length - 1];
         const err = added && (st.errors || {})[added.id];
@@ -732,18 +736,7 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
     };
   }
 
-  const briefChk = $('morning-briefing');
-  if (briefChk) {
-    briefChk.onchange = async () => {
-      try {
-        await jfetch('/api/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ morning_briefing: briefChk.checked }),
-        });
-      } catch (e) { toast(e.message, true); }
-    };
-  }
+  const briefingUI = initBriefing({ toast });       // resumen matutino, con el tiempo y tu calendario
 
   syncAccessories();
   refreshFocus();
@@ -759,7 +752,7 @@ export function initExtras({ getAvatar, getConfig, send, toast, reloadAll }) {
     onFocusEvent,
     onRpsEvent,
     applyConfig(cfg) {
-      if (briefChk && cfg && cfg.morning_briefing !== undefined) briefChk.checked = !!cfg.morning_briefing;
+      briefingUI.applyConfig(cfg);
     },
   };
 }

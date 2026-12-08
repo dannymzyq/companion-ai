@@ -1,14 +1,15 @@
 """Convierte el texto que va llegando del LLM en frases listas para la voz.
 
-Las etiquetas [emo:...], [gesto:...], [recordar: ...] y [accion: ...] nunca se leen en voz alta: se separan del texto y
-viajan junto a la frase para que el avatar cambie de expresión y se mueva en el momento justo.
+Las etiquetas [emo:...], [gesto:...], [recordar: ...], [accion: ...], [pensar: ...] y [foto: ...] nunca se leen en voz
+alta: se separan del texto y viajan junto a la frase para que el avatar cambie de expresión y se mueva en el momento
+justo (el pensamiento va a una burbuja, «Pensamientos en pantalla», y la foto, a la cabina de fotos).
 (Misma idea que el filtro de etiquetas de waifuv3: mac-backend/voice_agent/agent.py.)
 """
 import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from .prompt import EMOTIONS, GESTURES
+from .prompt import EMOTIONS, GESTURES, PHOTO_POSES, PHOTO_SCENES
 
 BRACKET = re.compile(r"\[[^\]]*\]")
 TAG = re.compile(r"\[\s*([^\W\d]+)\s*:\s*([^\]]*)\]")
@@ -18,9 +19,14 @@ SENTENCE_END = re.compile(
 CLAUSE_END = re.compile(r"[,;:]\s+")
 MARKDOWN = re.compile("[*_`#~\U0001F000-\U0001FAFF☀-➿️‍]+")     # y emojis: los modelos pequeños los ponen igual
 HAS_WORD = re.compile(r"\w")
+# «[silencio]»: no tiene nada que decir (al mirar por su cuenta). Lo usan la sesión normal y la «En vivo».
+SILENCE_TAG = re.compile(r"\[\s*silencio", re.I)
+SILENCE_ONLY = re.compile(r"(\[[^\]]*\]|\W)*silencio(\[[^\]]*\]|\W)*", re.I)
 
 FIRST_MIN, NEXT_MIN, CLAUSE_AT = 12, 28, 90
 HOLD_TAG = 300          # una etiqueta sin cerrar se espera hasta este largo
+THOUGHT_MAX = 140       # un pensamiento de la burbuja, como mucho
+THOUGHT_KINDS = {"pensar", "piensa", "pensamiento"}
 
 
 def _plain(s: str) -> str:
@@ -44,8 +50,18 @@ class TagStream:
         self.gestures: list[str] = []
         self.memories: list[str] = []
         self.actions: list[tuple[str, list[str]]] = []
+        self.thoughts: list[str] = []
+        self._thought_taken = False
+        self.photos: list[tuple[str | None, str | None]] = []   # [foto: pose | fondo]; None si no es de la lista
         self.count = 0
         self.spoken: list[str] = []   # frases emitidas (texto limpio)
+
+    def take_thought(self) -> str | None:
+        """El primer pensamiento de la respuesta, una sola vez (si escribe más, se descartan)."""
+        if self.thoughts and not self._thought_taken:
+            self._thought_taken = True
+            return self.thoughts[0]
+        return None
 
     # ------------------------------------------------------------ entrada
     def feed(self, chunk: str) -> list[Sentence]:
@@ -98,6 +114,14 @@ class TagStream:
             parts = [p.strip() for p in value.split("|")]
             if parts[0]:
                 self.actions.append((parts[0], parts[1:]))
+        elif kind in THOUGHT_KINDS:
+            thought = re.sub(r"\s+", " ", MARKDOWN.sub("", value)).strip(" .…\"«»")
+            if HAS_WORD.search(thought):
+                self.thoughts.append(thought[:THOUGHT_MAX])
+        elif kind == "foto":                          # [foto: pose | fondo] → la foto que te manda
+            parts = [_plain(p) for p in value.split("|")] + ["", ""]
+            self.photos.append((parts[0] if parts[0] in PHOTO_POSES else None,
+                                parts[1] if parts[1] in PHOTO_SCENES else None))
 
     def _text(self, text: str, out: list[Sentence]):
         self.cur += text

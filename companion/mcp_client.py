@@ -2,12 +2,17 @@
 
 Reglas de seguridad estrictas (CLAUDE.md):
 - Apagado por defecto (`enabled=False`).
-- Solo acepta direcciones HTTP locales (`http://127.0.0.1:...` o `http://localhost:...`), nunca el puerto del propio
-  companion ni el de su servidor de voz, y no sigue redirecciones.
+- Solo acepta servidores de esta PC (`http://127.0.0.1:...`, `http://localhost:...`) o, desde el 5 dic 2026, de tu red
+  de casa (una IP privada como `192.168.1.50` o un nombre `.local`, para Home Assistant): nunca de internet, nunca el
+  puerto del propio companion ni el de su servidor de voz, y no sigue redirecciones.
+- Cada servidor puede llevar una clave (`Authorization: Bearer …`, el token de Home Assistant): va cifrada en
+  settings.json (`mcp_tokens`, en secret.KEYS), nunca vuelve a la interfaz (solo `has_token`) ni al registro.
 - Las herramientas MCP NUNCA se invocan en saludos, miradas en vivo ni temporizadores: solo en turnos con mensaje del
   propio usuario.
 - Un servidor nuevo NO es de solo lectura: sus herramientas van con tarjeta. Solo si el usuario lo marca `read_only=True`
-  van sin ella (la anotación `readOnlyHint` del propio servidor no cuenta); cualquier otra exige SIEMPRE tarjeta de confirmación explícita (`card=True`), incluso con «Acceso total».
+  van sin ella (la anotación `readOnlyHint` del propio servidor no cuenta), y eso solo vale en esta PC: lo de la red
+  (encender luces, abrir la puerta del garaje) va SIEMPRE con tarjeta. Cualquier otra exige SIEMPRE tarjeta de
+  confirmación explícita (`card=True`), incluso con «Acceso total».
 
 Protocolo (transporte «Streamable HTTP», especificación 2025-06-18; 27 nov 2026): antes se mandaba `tools/list` a
 secas y los servidores hechos con los SDK oficiales lo rechazaban. Ahora:
@@ -17,6 +22,7 @@ secas y los servidores hechos con los SDK oficiales lo rechazaban. Ahora:
 - La respuesta puede llegar como JSON o como un flujo SSE: se lee hasta el mensaje con el mismo `id` (1 MB como mucho).
 - Si el servidor olvidó la sesión (se reinició: 404), se saluda otra vez, una sola vez.
 """
+import ipaddress
 import itertools
 import json
 import logging
@@ -36,6 +42,7 @@ KNOWN_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 MAX_BODY = 1 << 20                           # una respuesta de más de 1 MB no es de una herramienta para charlar
 ACCEPT = "application/json, text/event-stream"
 _SESSION_ID = re.compile(r"[\x21-\x7e]{1,200}")   # la especificación: solo caracteres ASCII visibles
+_TOKEN = re.compile(r"[\x21-\x7e]{8,4096}")        # una clave de cabecera: ASCII visible, sin espacios ni saltos
 
 _sessions: dict[str, dict] = {}              # dirección del servidor → {"sid": str | None, "version": str}
 _ids = itertools.count(1)
@@ -50,18 +57,51 @@ class _Expired(Exception):
     """El servidor ya no conoce la sesión: hay que saludar otra vez."""
 
 
+def _tokens() -> dict:
+    raw = state.load().get("mcp_tokens")
+    return {k: v for k, v in raw.items() if isinstance(v, str) and v} if isinstance(raw, dict) else {}
+
+
 def config() -> dict:
+    """Los servidores, para la interfaz y para usarlos: nunca con su clave (solo `has_token`)."""
     raw = state.load().get("mcp") or {}
+    tokens = _tokens()
     servers = []
     for s in (raw.get("servers") or [])[:MAX_SERVERS]:
         if isinstance(s, dict) and s.get("id") and s.get("url"):
+            url = str(s["url"])[:200]
+            home = not _on_this_pc(url)
             servers.append({
                 "id": str(s["id"])[:24],
                 "name": str(s.get("name") or s["id"])[:40],
-                "url": str(s["url"])[:200],
-                "read_only": bool(s.get("read_only", False)),
+                "url": url,
+                "read_only": bool(s.get("read_only", False)) and not home,   # lo de la red, siempre con tarjeta
+                "lan": home,
+                "has_token": bool(tokens.get(str(s["id"])[:24])),
             })
     return {"enabled": bool(raw.get("enabled", False)), "servers": servers}
+
+
+def _on_this_pc(url: str) -> bool:
+    try:
+        host = urlparse(url).hostname or ""
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def _home_host(host: str) -> bool:
+    """¿Una dirección de tu red de casa? IP privada (10.x, 172.16-31.x, 192.168.x, o fc00::/7 en IPv6) o un nombre
+    `.local` (mDNS: «homeassistant.local»). No valen las de enlace local (169.254.x: ahí está el servicio de
+    metadatos de las nubes) ni ningún nombre de internet."""
+    if host.endswith(".local") and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.local", host):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_private and not ip.is_link_local and not ip.is_loopback and not ip.is_unspecified \
+        and not ip.is_multicast
 
 
 def _own_ports() -> set[int]:
@@ -77,10 +117,18 @@ def _own_ports() -> set[int]:
 
 
 def _valid_local_url(url: str) -> str:
+    """La dirección si es de esta PC o de tu red de casa (ValueError si no)."""
     u = (url or "").strip()
-    parsed = urlparse(u)
-    if parsed.scheme not in ("http", "https") or parsed.hostname not in ("127.0.0.1", "localhost"):
-        raise ValueError("Por seguridad, los servidores MCP deben ser locales (http://127.0.0.1 o http://localhost).")
+    try:
+        parsed = urlparse(u)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        raise ValueError("La dirección del servidor MCP no es válida.") from None
+    if parsed.scheme not in ("http", "https") or not (host in ("127.0.0.1", "localhost") or _home_host(host)):
+        raise ValueError("Por seguridad, los servidores MCP tienen que estar en esta PC (http://127.0.0.1) o en tu red "
+                         "de casa (por ejemplo http://192.168.1.50:8123), nunca en internet.")
+    if parsed.username or parsed.password:
+        raise ValueError("La clave va en su campo, no dentro de la dirección.")
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
     except ValueError:
@@ -92,6 +140,7 @@ def _valid_local_url(url: str) -> str:
 
 def save(*, enabled: bool | None = None, add: dict | None = None, remove_id: str | None = None) -> dict:
     cur = config()
+    tokens = _tokens()
     if enabled is not None:
         cur["enabled"] = bool(enabled)
     if remove_id:
@@ -101,15 +150,27 @@ def save(*, enabled: bool | None = None, add: dict | None = None, remove_id: str
         if not name:
             raise ValueError("Escribe un nombre para el servidor MCP.")
         url = _valid_local_url(str(add.get("url") or ""))
+        token = str(add.get("token") or "").strip()
+        if token.lower().startswith("bearer "):
+            token = token[7:].strip()
+        if token and not _TOKEN.fullmatch(token):
+            raise ValueError("Esa clave no parece válida: cópiala entera, sin espacios.")
         if len(cur["servers"]) >= MAX_SERVERS:
             raise ValueError(f"Como máximo se permiten {MAX_SERVERS} servidores MCP.")
         sid = "mcp_" + uuid.uuid4().hex[:8]
-        cur["servers"].append({"id": sid, "name": name, "url": url, "read_only": bool(add.get("read_only", False))})
-    state.save(mcp=cur)
+        home = not _on_this_pc(url)
+        cur["servers"].append({"id": sid, "name": name, "url": url,
+                               "read_only": bool(add.get("read_only", False)) and not home})
+        if token:
+            tokens[sid] = token
+    ids = {s["id"] for s in cur["servers"]}
+    tokens = {k: v for k, v in tokens.items() if k in ids}           # la clave de un servidor quitado se borra
+    stored = [{k: s[k] for k in ("id", "name", "url", "read_only")} for s in cur["servers"]]
+    state.save(mcp={"enabled": cur["enabled"], "servers": stored}, mcp_tokens=tokens)
     keep = {s["url"] for s in cur["servers"]}
     for url in [u for u in _sessions if u not in keep]:      # servidores quitados: se olvida su sesión
         _sessions.pop(url, None)
-    return cur
+    return config()
 
 
 # ---------------------------------------------------------------- protocolo
@@ -120,6 +181,8 @@ def _client(timeout: float) -> httpx.AsyncClient:
 
 def _headers(st: dict) -> dict:
     h = {"Accept": ACCEPT, "Content-Type": "application/json"}
+    if st.get("token"):
+        h["Authorization"] = f"Bearer {st['token']}"
     if st.get("sid"):
         h["Mcp-Session-Id"] = st["sid"]
     if st.get("version"):
@@ -186,6 +249,9 @@ async def _rpc(client: httpx.AsyncClient, url: str, st: dict, method: str, param
     async with client.stream("POST", url, json=body, headers=_headers(st)) as r:
         if st.get("sid") and r.status_code in (400, 404):
             raise _Expired()
+        if r.status_code in (401, 403):
+            raise McpError("No aceptó la clave: " + ("revisa que la copiaste entera." if st.get("token")
+                                                    else "este servidor necesita una (en Home Assistant, un token)."))
         if r.status_code != 200:
             raise McpError(f"El servidor MCP respondió {r.status_code}.")
         if method == "initialize":
@@ -201,8 +267,8 @@ async def _notify(client: httpx.AsyncClient, url: str, st: dict, method: str) ->
         raise McpError(f"El servidor MCP rechazó «{method}» ({r.status_code}).")
 
 
-async def _connect(client: httpx.AsyncClient, url: str) -> dict:
-    st: dict = {"sid": None, "version": None}
+async def _connect(client: httpx.AsyncClient, url: str, token: str = "") -> dict:
+    st: dict = {"sid": None, "version": None, "token": token}
     from .update import current
     msg = await _rpc(client, url, st, "initialize", {
         "protocolVersion": PROTOCOL, "capabilities": {},
@@ -221,11 +287,12 @@ async def _connect(client: httpx.AsyncClient, url: str) -> dict:
 
 async def _call(srv: dict, method: str, params: dict | None, *, timeout: float) -> dict:
     url = _valid_local_url(srv["url"])
+    token = _tokens().get(srv["id"], "")
     async with _client(timeout) as client:
         for attempt in (1, 2):
             st = _sessions.get(url)
-            if st is None:
-                st = await _connect(client, url)
+            if st is None or st.get("token") != token:      # otra clave: otra sesión
+                st = await _connect(client, url, token)
                 _sessions[url] = st
             try:
                 return await _rpc(client, url, st, method, params)

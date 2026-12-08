@@ -11,17 +11,20 @@ import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import actions, config, focus, llm, mcp_client, models, mood, pairing, personality, profile, qr, state, store, tts, voice_import, voz_proc
+from . import (actions, briefing, config, diagnostics, focus, gamestate, llm, meaning, models, mood, pairing, personality,
+               profile, qr, state, store, tts, voice_import, voz_proc)
 from .config import settings
 from .prompt import adult_active, load_persona
 from .session import Session, _open as open_sessions
 from .update import current as current_version
-from . import lifecycle
+from . import api_desktop, api_memory, lifecycle
+from .server_common import (background as _background, host_is_local as _host_is_local, host_name as _host_name,
+                            is_local as _is_local, origin_ok as _origin_ok, same_origin)
 from .stt import Transcriber
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,9 +33,11 @@ STARTED = int(time.time())
 
 
 class _QuietPolls(logging.Filter):
-    """La mascota de escritorio pregunta por la ventana activa cada 0,6 s: eso no va al registro."""
+    """La mascota de escritorio pregunta por la ventana activa cada 0,6 s, y un juego conectado manda su estado cada
+    medio segundo (/api/gamestate): eso no va al registro."""
     def filter(self, record: logging.LogRecord) -> bool:
-        return "/api/desktop/scene" not in record.getMessage()
+        msg = record.getMessage()
+        return "/api/desktop/scene" not in msg and "/api/gamestate/" not in msg
 
 
 logging.getLogger("uvicorn.access").addFilter(_QuietPolls())
@@ -57,16 +62,6 @@ def _hint() -> str:
 # El modelo del oído según la tarjeta (profile.ear_model: el pequeño en las de menos de 6,5 GB, si está instalado).
 transcriber = Transcriber(profile.ear_model(), settings.stt_device, settings.stt_compute, settings.stt_language, hint=_hint())
 transcriber.engine = profile.ear_engine()  # con el oído en la nube no se carga Whisper al arrancar
-
-
-_tasks: set = set()
-
-
-def _background(coro):
-    """Tarea que no frena la respuesta (cargar o descargar el modelo local)."""
-    task = asyncio.create_task(coro)
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
 
 
 def _quiet_resets(loop, context):
@@ -100,9 +95,20 @@ async def lifespan(_: FastAPI):
     _background(llm.warm_local() if not settings.is_cloud else llm.unload_local())
     await asyncio.to_thread(voz_proc.sync)   # la voz completa corre en su propio proceso (voz/servidor.py)
     await _lan_sync()                        # Modo En Casa encendido de antes: vuelve a escuchar en la red
+    gamestate.set_listener(api_desktop.dispatch_game)   # partidas: los sucesos van a la ventana de esta PC
+    try:
+        await asyncio.to_thread(gamestate.refresh_cfgs, settings.port)
+    except Exception:  # noqa: BLE001  (una carpeta de juego rara no frena el arranque)
+        log.exception("No pude revisar los archivos de los juegos")
+    gamestate.sync()
+    try:
+        meaning.warm()                       # memoria por significado: carga y prepara de fondo si hay qué buscar
+    except Exception:  # noqa: BLE001
+        log.exception("No pude preparar la memoria por significado")
     housekeeping = asyncio.create_task(_housekeeping())
     yield
     housekeeping.cancel()
+    await gamestate.stop()
     await pairing.stop_lan()
     voz_proc.stop()
     await llm.unload_local()             # al cerrar con normalidad se libera la memoria de vídeo del modelo local
@@ -111,22 +117,11 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Companion", version=current_version(), lifespan=lifespan)   # la de VERSION, no una escrita a mano
 # Solo se atiende a esta misma PC, que llama por su nombre (contra DNS rebinding), salvo que el usuario haya encendido
 # «Modo En Casa» (companion/pairing.py) Y la petición llegue de una red privada, nombrando a la PC por su IP y con token.
-LOCAL_HOSTS = {"127.0.0.1", "localhost", *({settings.host} if settings.host not in ("127.0.0.1", "localhost", "0.0.0.0") else set())}
 WIDE = settings.host in ("0.0.0.0", "::")     # HOST en .env: el servidor principal ya escucha en toda la red
 # Un teléfono emparejado conversa y mira (GET), pero no cambia nada de la PC ni se lleva sus datos.
-PAIRED_BLOCKED = ("/api/backpack", "/api/pairing", "/api/mcp", "/api/update")
+PAIRED_BLOCKED = ("/api/backpack", "/api/pairing", "/api/mcp", "/api/update", "/api/games", "/api/gamestate",
+                  "/api/meaning", "/api/byname", "/api/voiceprint", "/api/history", "/api/diagnostics")
 PAIRED_ONLY_TALKS = "Desde el teléfono emparejado solo se conversa: esto se cambia en la PC."
-
-
-def _host_name(host_header: str | None) -> str:
-    raw = (host_header or "").strip().lower()
-    if raw.startswith("["):                                     # IPv6: [::1]:8200
-        return raw[1:].split("]")[0]
-    return raw.split(":")[0]
-
-
-def _host_is_local(host_header: str | None) -> bool:
-    return _host_name(host_header) in LOCAL_HOSTS
 
 
 def _client_kind(host_header: str | None, client_ip: str | None, headers, query_params=None, cookies=None) -> str | None:
@@ -141,10 +136,6 @@ def _client_kind(host_header: str | None, client_ip: str | None, headers, query_
     if _host_name(host_header) not in pairing.lan_hosts():
         return None
     return "paired" if pairing.valid_token(pairing.extract_token(headers, query_params, cookies)) else None
-
-
-def _is_local(request: Request) -> bool:
-    return pairing.is_loopback(request.client.host if request.client else None) and _host_is_local(request.headers.get("host"))
 
 
 @app.middleware("http")
@@ -217,26 +208,6 @@ async def _drop_paired():
                 pass
 
 
-# ---------------------------------------------------------------- seguridad local
-def _origin_ok(origin: str | None, *, paired: bool = False) -> bool:
-    """Solo la propia interfaz puede hablar con el servidor; otras páginas web abiertas en el navegador, no."""
-    if not origin:
-        return True                       # clientes que no son navegador (scripts de prueba)
-    allowed = {f"http://{h}:{settings.port}" for h in ("127.0.0.1", "localhost")}
-    if paired:                                    # la página del teléfono, por https (o por http sin certificado)
-        allowed |= {f"{scheme}://{ip}:{settings.port}" for scheme in ("https", "http") for ip in pairing.lan_hosts()}
-    return origin in allowed
-
-
-def same_origin(request: Request, origin: str | None = Header(default=None)):
-    """Para lo que cambia algo: solo la propia interfaz en esta PC (un teléfono emparejado ya se frena antes)."""
-    sfs = (request.headers.get("sec-fetch-site") or "").strip().lower()
-    if sfs and sfs not in ("same-origin", "none"):
-        raise HTTPException(403, "Origen no permitido")
-    if not _origin_ok(origin):
-        raise HTTPException(403, "Origen no permitido")
-
-
 # ---------------------------------------------------------------- estado y ajustes
 def model_path() -> Path | None:
     return models.active_path(persona["name"])
@@ -266,6 +237,8 @@ def public_config() -> dict:
         "personality": {"id": personality.active_id(), "name": personality.active()["name"],
                         "temper": personality.temper(personality.active())},
         "morning_briefing": profile.morning_briefing(),
+        "briefing": briefing.config(),    # la ciudad del tiempo y si hay calendario (su enlace nunca sale de aquí)
+        "thoughts": profile.thoughts(),
         "focus": focus.status(),
         "started": STARTED,               # iniciar.ps1 lo compara con la fecha del código para saber si reiniciar
     }
@@ -297,6 +270,18 @@ async def full_config() -> dict:
 @app.get("/api/config")
 async def get_config():
     return await full_config()
+
+
+@app.get("/api/diagnostics")
+async def get_diagnostics(request: Request, probe: bool = False):
+    """Ajustes › Estado › «Copiar informe» (companion/diagnostics.py): versión, sistema, piezas y los últimos avisos
+    del registro, sin claves, recuerdos, conversación, tu nombre ni direcciones IP. Solo en esta misma PC.
+    `probe`: la interfaz solo pregunta si lo hay (armarlo tarda: nvidia-smi, carpetas de Steam…)."""
+    if not _is_local(request):
+        raise HTTPException(403, "El informe solo se saca en esta misma PC.")
+    if probe:
+        return {"ok": True}
+    return {"text": await asyncio.to_thread(diagnostics.report, await full_config())}
 
 
 class ConfigIn(BaseModel):
@@ -359,74 +344,6 @@ async def set_actions(body: ActionsIn):
         if hasattr(s, "reset_live"):
             await s.reset_live()
     return {**_actions_state(), "history": await asyncio.to_thread(actions.history, 30)}
-
-
-@app.delete("/api/memory", dependencies=[Depends(same_origin)])
-async def forget():
-    await asyncio.to_thread(store.forget_all)
-    mood.reset()                          # su ánimo también sale de lo que hablaron
-    return {"ok": True}
-
-
-@app.get("/api/memory")
-async def memory():
-    """Lo que recuerda a largo plazo: datos sobre el usuario, resúmenes y recordatorios pendientes."""
-    return {
-        "facts": store.memories(200),
-        "items": store.memory_items(200),
-        "can_undo": store.can_undo_tidy(),
-        "summaries": [{"text": t, "date": time.strftime("%d/%m/%Y", time.localtime(ts))} for t, ts in store.summaries(50)],
-        "reminders": store.pending_reminder_items(40),
-    }
-
-
-@app.get("/api/memory/diary")
-async def memory_diary(q: str = ""):
-    return await asyncio.to_thread(store.diary_search, q, 100)
-
-
-class MemoryItemPatch(BaseModel):
-    fact: str | None = None
-    pinned: bool | None = None
-
-
-@app.patch("/api/memory/item/{mid}", dependencies=[Depends(same_origin)])
-async def patch_memory_item(mid: int, body: MemoryItemPatch):
-    try:
-        updated = await asyncio.to_thread(store.update_memory, mid, fact=body.fact, pinned=body.pinned)
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from None
-    if updated is None:
-        raise HTTPException(404, "Recuerdo no encontrado")
-    return {"ok": True, "item": updated, **await memory()}
-
-
-@app.get("/api/reminders")
-async def get_reminders():
-    return {"reminders": store.pending_reminder_items(50)}
-
-
-@app.delete("/api/reminders/{rid}", dependencies=[Depends(same_origin)])
-async def remove_reminder(rid: int):
-    store.delete_reminder(rid)
-    return {"ok": True, "reminders": store.pending_reminder_items(50)}
-
-
-@app.post("/api/memory/undo", dependencies=[Depends(same_origin)])
-async def undo_tidy():
-    """Deshace el último orden automático de los recuerdos."""
-    store.undo_tidy()
-    return await memory()
-
-
-class FactIn(BaseModel):
-    fact: str
-
-
-@app.post("/api/memory/forget", dependencies=[Depends(same_origin)])
-async def forget_fact(body: FactIn):
-    store.delete_memory(body.fact)
-    return await memory()
 
 
 # ---------------------------------------------------------------- personalidad
@@ -547,6 +464,8 @@ class SetupIn(BaseModel):
     live: dict | None = None              # {provider, key, remove_key, model, voice, url}; sin key se conserva
     voice_auto: bool | None = None        # pasar sola a la ligera cuando la completa no cabe en la tarjeta
     morning_briefing: bool | None = None  # saludo matutino con resumen de recordatorios de hoy
+    briefing: dict | None = None          # {city, ics, remove_ics}: el tiempo y tu calendario en ese saludo
+    thoughts: bool | None = None          # pensamientos en pantalla: [pensar: …] en una burbuja, sin decirlo
     onboarded: bool | None = None
 
 
@@ -627,6 +546,10 @@ async def set_setup(body: SetupIn):
             changes["voice_auto"] = bool(body.voice_auto)
         if body.morning_briefing is not None:
             changes["morning_briefing"] = bool(body.morning_briefing)
+        if body.briefing is not None:
+            changes["briefing"] = await briefing.changes_from(body.briefing)
+        if body.thoughts is not None:
+            changes["thoughts"] = bool(body.thoughts)
         if body.gemini_live is False:
             changes.update(_gemini_live_changes(False, changes))
         if body.provider is not None:
@@ -830,6 +753,7 @@ async def reset_setup(body: ResetIn):
     if body.data:
         await asyncio.to_thread(state.clear)
         await asyncio.to_thread(store.forget_all)
+        meaning.forget()
         mood.reset()
         await asyncio.to_thread(profile.apply)
         transcriber.hint = _hint()
@@ -1034,23 +958,6 @@ async def delete_model(model_id: str):
 
 
 # ---------------------------------------------------------------- Pomodoro, Mochila, En Casa, Presets y MCP (N-02..N-10)
-@app.get("/api/focus")
-async def get_focus():
-    return focus.status()
-
-
-class FocusIn(BaseModel):
-    action: str = "start"      # start | stop | skip
-    work_min: int = 25
-    break_min: int = 5
-    task: str = ""
-
-
-@app.post("/api/focus", dependencies=[Depends(same_origin)])
-async def set_focus(body: FocusIn):
-    return await focus.control(body.action, work_min=body.work_min, break_min=body.break_min, task=body.task)
-
-
 @app.get("/api/backpack")
 async def get_backpack():
     return await asyncio.to_thread(pairing.export_backpack)
@@ -1133,33 +1040,6 @@ async def remove_preset(pid: str):
     return {"ok": True, "presets": await asyncio.to_thread(profile.delete_preset, pid)}
 
 
-@app.get("/api/mcp")
-async def get_mcp():
-    cfg = mcp_client.config()
-    errors: dict = {}
-    tools = await mcp_client.list_tools(errors) if cfg["enabled"] else []
-    return {**cfg, "tools": tools, "errors": errors}
-
-
-class McpIn(BaseModel):
-    enabled: bool | None = None
-    add: dict | None = None
-    remove_id: str | None = None
-
-
-@app.post("/api/mcp", dependencies=[Depends(same_origin)])
-async def set_mcp(body: McpIn):
-    try:
-        cfg = await asyncio.to_thread(mcp_client.save, enabled=body.enabled, add=body.add, remove_id=body.remove_id)
-    except ValueError as e:
-        raise HTTPException(400, str(e)) from None
-    errors: dict = {}
-    tools = await mcp_client.list_tools(errors) if cfg["enabled"] else []
-    for s in list(open_sessions):                # el siguiente turno ya conoce las herramientas nuevas
-        s._mcp_tools = tools if s.actions_on() else []
-    return {**cfg, "tools": tools, "errors": errors}
-
-
 # ---------------------------------------------------------------- conversación en vivo
 @app.websocket("/ws")
 async def live(ws: WebSocket):
@@ -1193,4 +1073,6 @@ async def live(ws: WebSocket):
         await session.close()
 
 
+app.include_router(api_memory.router)
+app.include_router(api_desktop.router)
 app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")

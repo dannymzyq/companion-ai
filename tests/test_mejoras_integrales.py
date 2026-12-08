@@ -10,7 +10,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from tests import ROOT  # noqa: F401
-from companion import actions, focus, games, gemini_live, mcp_client, mood, pairing, play, profile, pronounce, prompt, server, session, state, store, tags
+from companion import actions, games, gemini_live, mood, play, profile, pronounce, prompt, server, session, state, store, tags
 
 ORIGIN = {"Origin": "http://127.0.0.1:8299"}
 

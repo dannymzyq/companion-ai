@@ -19,5 +19,9 @@ nvidia-cublas-cu12
 nvidia-cudnn-cu12>=9,<10
 # Voz intermedia (Kokoro-82M en ONNX, en el procesador). Sus archivos (~345 MB) se bajan a models\kokoro al elegirla.
 kokoro-onnx>=0.4
+# Memoria por significado (companion/meaning.py): un modelo pequeño de vectores en el procesador. Su modelo (~122 MB)
+# lo baja el instalador a models\significado. Ya venían con Kokoro y Whisper; van aquí porque se usan directamente.
+onnxruntime>=1.20
+tokenizers>=0.20
 # Modo En Casa por https: certificado propio de la PC para su red (companion/pairing.py). Sin él, va por http.
 cryptography>=44

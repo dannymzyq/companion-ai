@@ -9,6 +9,16 @@ import { adaptToMac } from './platform.js';
 import { MusicTracker } from './music.js';
 import { initPhotoAndScene } from './photo.js';
 import { initExtras, createUpdateApplyButton } from './extras.js';
+import { initGames } from './partidas.js';
+import { initMeaning } from './significado.js';
+import { initByName } from './nombre.js';
+import { initVoiceprint } from './tuvoz.js';
+import { initActions, showAsk, closeAsk, refreshActions } from './permisos.js';
+import { initModes, drawModes, drawLive } from './modos.js';
+import { initHistory } from './historial.js';
+import { initReport } from './informe.js';
+import { initThoughts } from './pensamientos.js';
+import { initSentPhotos } from './fotos.js';
 
 adaptToMac();                               // en el Mac, «esta PC», «tarjeta gráfica»… se dicen como en un Mac
 
@@ -105,6 +115,7 @@ const audio = new AudioIO({
   },
   onPlaybackEnd: () => {
     send({ type: 'playback_end' });
+    sentPhotos.onPlaybackEnd();                       // una foto que pediste: posa cuando termina de hablar
     calmTimer = setTimeout(() => avatar && avatar.setEmotion(restEmotion), 7000);
     talkTimer = setTimeout(() => document.body.classList.remove('talking'), 3500);
   },
@@ -368,7 +379,10 @@ function handle(ev) {
       $('user-line').textContent = ev.text;
       $('mika-line').textContent = '';
       sentences = [];
+      thoughtsUI.hide();
       break;
+    case 'thought': thoughtsUI.show(ev.text); break;   // lo que piensa sin decirlo (Pensamientos en pantalla)
+    case 'photo': sentPhotos.receive(ev); break;       // le pediste una foto suya (web/js/fotos.js)
     case 'sentence': audio.beginSentence(ev); break;
     case 'express':                                    // en vivo: emoción y gesto que eligió (o que se dedujo)
       if (avatar) {
@@ -382,9 +396,10 @@ function handle(ev) {
       break;
     case 'sentence_end': audio.endSentence(); break;
     case 'reply_end': if (ev.mood) restEmotion = ev.mood; audio.markReplyDone(); break;
-    case 'interrupt': audio.flush(); document.body.classList.remove('talking'); break;
+    case 'interrupt': audio.flush(); document.body.classList.remove('talking'); sentPhotos.cancel(); break;
     case 'error': toast(ev.message, true); break;
     case 'notice': toast(ev.message); refreshConfig(); break;
+    case 'voice_enroll': voiceUI.onEnroll(ev); break;
     case 'watch': $('watch').checked = !!ev.on; break;   // el servidor apagó la mirada en vivo (sin cuota)
     case 'action_request': showAsk(ev); break;
     case 'action_done':
@@ -412,114 +427,8 @@ function handle(ev) {
   }
 }
 
-// ---------------------------------------------------------------- permisos de las acciones en la PC
-// El personaje solo PIDE: la acción se hace si la apruebas aquí (o diciendo «sí»). Los textos vienen del
-// servidor (nombres de apps, rutas): siempre como texto, nunca como HTML.
-function showAsk(ev) {
-  const card = document.createElement('div');
-  card.className = 'ask';
-  card.dataset.id = ev.id;
-  const head = document.createElement('small');
-  head.textContent = `${config ? config.name : 'Mika'} quiere: ${ev.title}`;
-  const what = document.createElement('p');
-  what.textContent = ev.detail;
-  card.append(head, what);
-  if (ev.note) { const n = document.createElement('p'); n.className = 'ask-note'; n.textContent = ev.note; card.append(n); }
-  const buttons = document.createElement('div');
-  buttons.className = 'ask-buttons';
-  const options = ev.confirm ? [['allow', 'Sí, hazlo', 'yes'], ['deny', 'No', '']]
-    : ev.no_always ? [['allow', 'Permitir', 'yes'], ['deny', 'No', '']]           // el control de ventanas, sin «siempre»
-      : [['allow', 'Permitir', 'yes'], ['always', 'Permitir siempre', ''], ['deny', 'No', '']];
-  for (const [answer, label, cls] of options) {
-    const b = document.createElement('button');
-    b.textContent = label;
-    if (cls) b.className = cls;
-    b.title = answer === 'always' ? 'No volverá a preguntar por este tipo de acción (se quita en Ajustes)' : '';
-    b.onclick = () => { send({ type: 'action_answer', id: ev.id, answer }); buttons.remove(); };
-    buttons.append(b);
-  }
-  card.append(buttons);
-  $('asks').append(card);
-  if (floating) document.body.classList.add('hover');
-}
-
-function closeAsk(ev) {
-  let card = $('asks').querySelector(`[data-id="${CSS.escape(ev.id)}"]`);
-  if (!card) {                                         // se hizo sin preguntar («permitir siempre»): solo se avisa
-    toast(ev.text, !ev.ok);
-    return;
-  }
-  card.classList.add('done');
-  card.querySelector('.ask-buttons')?.remove();
-  const result = document.createElement('p');
-  result.className = 'ask-note';
-  result.textContent = ev.ok ? `Hecho. ${ev.text}` : ev.text;
-  card.append(result);
-  setTimeout(() => card.remove(), 4500);
-  if ($('settings').hidden === false) refreshActions();
-}
-
-async function refreshActions() {
-  let a;
-  try { a = await (await fetch('/api/actions')).json(); } catch { return; }
-  $('actions-on').checked = a.enabled;
-  $('actions-on').disabled = !a.available;
-  $('actions-ask').checked = a.ask;
-  $('actions-ask').disabled = a.full;
-  $('actions-full').checked = a.full;
-  // Con las acciones apagadas, los otros dos no hacen nada: se ven apagados. «Pedir permiso» no aplica con acceso total.
-  for (const [id, off] of [['actions-ask', !a.enabled || a.full], ['actions-full', !a.enabled]]) {
-    $(id).disabled = off || !a.available;
-    $(id).closest('.row').classList.toggle('disabled', off || !a.available);
-  }
-  $('sum-acciones').textContent = !a.available ? 'No disponibles con este modelo'
-    : !a.enabled ? 'Apagadas' : a.full ? 'Activadas · acceso total' : a.ask ? 'Activadas · piden permiso' : 'Activadas';
-  $('actions-note').textContent = a.available
-    ? 'Puede pedir abrir aplicaciones, webs y carpetas, buscar archivos por nombre, poner temporizadores, controlar la música y el volumen, y usar una aplicación abierta con tu ratón y teclado. Solo lo que le pidas; cuánto pregunta antes se elige abajo.'
-    : 'El modelo local que usas ahora es demasiado pequeño para pedir acciones con fiabilidad: elige Gemma 4 E2B o E4B, o el cerebro en la nube.';
-  const rows = a.always.map((name) => {
-    const row = document.createElement('div');
-    const s = document.createElement('span');
-    s.textContent = `Siempre permitido: ${a.catalog[name] || name}`;
-    const x = document.createElement('button');
-    x.textContent = 'Quitar';
-    x.title = 'Volver a pedir permiso cada vez';
-    x.onclick = async () => {
-      await fetch('/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ forget_always: name }) });
-      refreshActions();
-    };
-    row.append(s, x);
-    return row;
-  });
-  $('actions-always').replaceChildren(...rows);
-  $('actions-log').replaceChildren(...(a.history.length ? a.history.slice(0, 12).map((h) => {
-    const row = document.createElement('div');
-    const when = document.createElement('b');
-    when.textContent = h.when.slice(5, 16);
-    const s = document.createElement('span');
-    s.textContent = `${h.detail} · ${h.decision}${h.result ? ' · ' + h.result : ''}`;
-    row.append(when, s);
-    return row;
-  }) : [Object.assign(document.createElement('div'), { textContent: 'Todavía no ha pedido ninguna acción.' })]));
-}
-$('control-stop').onclick = () => send({ type: 'control_stop' });
-$('actions-ask').onchange = async () => {
-  await fetch('/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ask: $('actions-ask').checked }) });
-  refreshActions();
-};
-$('actions-full').onchange = async () => {
-  const on = $('actions-full').checked;
-  if (on && !confirm('¿Dar acceso total? Hará las acciones de su lista sin preguntarte nunca, también las que elija mientras compartes la pantalla. Lo puedes apagar aquí cuando quieras.')) {
-    $('actions-full').checked = false;
-    return;
-  }
-  await fetch('/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ full: on }) });
-  refreshActions();
-};
-$('actions-on').onchange = async () => {
-  await fetch('/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: $('actions-on').checked }) });
-  refreshActions();
-};
+// ---------------------------------------------------------------- permisos de las acciones en la PC (permisos.js)
+initActions({ send, toast, getName: () => (config ? config.name : 'Mika'), isFloating: () => floating });
 
 function setState(value) {
   state = value;
@@ -681,6 +590,7 @@ function applyConfig(cfg) {
   }
 
   if (extrasUI) extrasUI.applyConfig(cfg);
+  if (thoughtsUI) thoughtsUI.applyConfig(cfg);
   applyQuality();
   if (cfg.model && avatar && (!avatar.loaded || avatar.orb) && !loadingModel) loadModel();
   else if (!cfg.model && avatar && !avatar.orb && !loadingModel) { avatar.loadOrb(); showOrb(false); }
@@ -1281,6 +1191,13 @@ const photoUI = initPhotoAndScene({
   getName: () => (config ? config.name : 'companion'),
   toast,
 });
+const sentPhotos = initSentPhotos({
+  getAvatar: () => avatar,
+  getName: () => (config ? config.name : ''),
+  isTalking: () => !!audio.active,
+  restoreScene: () => photoUI.applyScene(),
+  toast,
+});
 const extrasUI = initExtras({
   getAvatar: () => avatar,
   getConfig: () => config,
@@ -1296,6 +1213,19 @@ const extrasUI = initExtras({
     }
   },
 });
+const thoughtsUI = initThoughts({ toast });
+const gamesUI = initGames({ toast });
+const meaningUI = initMeaning({ toast });
+const byNameUI = initByName({ toast, getName: () => (document.querySelector('.ob-name') || {}).textContent || '' });
+const voiceUI = initVoiceprint({
+  toast,
+  send,
+  micIssue: () => (!started ? 'Primero pulsa «Empezar a hablar».' : !audio.hasMic ? 'No encuentro el micrófono.'
+    : muted && !savedPtt() ? 'Enciende el micrófono para grabar tu voz.' : ''),
+  ptt: () => !!savedPtt(),
+});
+const historyUI = initHistory({ getName: () => (config ? config.name : '') });
+const reportUI = initReport({ toast, isDesktop: () => !!desktop, isFloating: () => floating });
 if ($('focus-chip')) $('focus-chip').onclick = () => openSettings(true, 'memoria');
 if ($('mika-line')) {
   $('mika-line').title = 'Clic para copiar el texto';
@@ -1354,6 +1284,12 @@ const openSettings = (open, tab = null) => {
   extrasUI.refreshFocus();
   extrasUI.refreshPairing();
   extrasUI.refreshMcp();
+  gamesUI.refresh();
+  meaningUI.refresh();
+  byNameUI.refresh();
+  voiceUI.refresh();
+  historyUI.refresh();
+  reportUI.refresh();
   personalityUI.refresh();
   Promise.all([fillMics(), fillCams()]).then(() => {
     const pick = (id) => { const o = $(id).selectedOptions[0]; return o && o.value ? o.textContent : ''; };
@@ -1383,68 +1319,8 @@ addEventListener('keydown', (e) => {
   }
 });
 
-// ---------------------------------------------------------------- modo de funcionamiento
-// Antes lo mismo se decidía en cuatro sitios (modo rápido, «en vivo», «solo nube» y «dónde piensa»); ahora hay un
-// solo selector y debajo solo se ven los ajustes del modo elegido (21 nov 2026, «más fácil de entender»).
-const MODE_NAMES = { live: 'En vivo', hybrid: 'Nube + voz en tu PC', cloud: 'Solo nube', local: '100 % en tu PC' };
-let modePending = null;            // modo elegido que aún no se puede activar (le falta la clave)
-const currentMode = (cfg) => (cfg.gemini_live ? 'live' : cfg.cloud_only ? 'cloud' : cfg.llm.provider === 'local' ? 'local' : 'hybrid');
-function drawModes(cfg) {
-  if (!$('modes') || !cfg) return;
-  const active = currentMode(cfg);
-  if (modePending === active) modePending = null;
-  const shown = modePending || active;
-  for (const b of $('modes').querySelectorAll('[data-mode]')) {
-    b.classList.toggle('on', b.dataset.mode === active);
-    b.classList.toggle('preview', b.dataset.mode === shown && shown !== active);
-    b.setAttribute('aria-checked', String(b.dataset.mode === active));
-  }
-  for (const el of document.querySelectorAll('#mode-settings [data-modes]')) el.hidden = !el.dataset.modes.split(' ').includes(shown);
-  $('mode-settings-title').textContent = `Ajustes de «${MODE_NAMES[shown]}»`;
-  const lv = cfg.live || {};
-  const nowParts = {
-    live: ['En uso: En vivo', ` con ${lv.name || 'Gemini Live'}. Te oye, piensa y habla en la nube; tu tarjeta gráfica queda libre.`],
-    hybrid: ['En uso: Nube + voz en tu PC.', ` Piensa con ${cfg.cloud.name}${cfg.cloud.has_key ? '' : ' (falta la clave)'} y habla con ${cfg.voice || 'su voz'} desde tu PC.`],
-    cloud: ['En uso: Solo nube.', ` Cerebro (${cfg.cloud.name}), oído y voz por internet; nada se carga en tu tarjeta.`],
-    local: ['En uso: 100 % en tu PC.', ` Piensa con ${cfg.local_model} en Ollama; nada sale de tu PC.`],
-  }[active];
-  const wait = shown !== active
-    ? (shown === 'live' ? `Para activar «En vivo» falta la clave de ${lv.providers ? (lv.providers.find((p) => p.id === $('live-provider').value) || {}).name : 'su proveedor'}: escríbela abajo y pulsa «Guardar y activar».`
-      : `Para activar «${MODE_NAMES[shown]}» falta la clave del cerebro en la nube: pulsa «Cambiar».`)
-    : '';
-  const modeNowEl = $('mode-now');
-  modeNowEl.replaceChildren();
-  modeNowEl.classList.toggle('warn', !!wait);
-  if (wait) {
-    modeNowEl.textContent = wait;
-  } else if (nowParts) {
-    const b = document.createElement('b');
-    b.textContent = nowParts[0];
-    modeNowEl.append(b, document.createTextNode(nowParts[1]));
-  }
-  $('live-save').textContent = shown === 'live' && active !== 'live' ? 'Guardar y activar' : 'Guardar';
-}
-async function chooseMode(m) {
-  const cfg = config;
-  if (!cfg || m === currentMode(cfg)) { modePending = null; drawModes(cfg); return; }
-  const done = (msg) => { modePending = null; toast(msg); restartHint(); };
-  if (m === 'live') {
-    // Con otro proveedor elegido en la lista (sin guardar) se activaría el anterior: primero hay que guardarlo.
-    const picked = $('live-provider').value;
-    if (!(cfg.live && cfg.live.has_key) || (picked && picked !== cfg.live.provider)) {
-      modePending = 'live'; drawModes(cfg); $('live-key').focus(); return;
-    }
-    if (await postSetup({ gemini_live: true })) done('Modo «En vivo» activado.');
-  } else if (m === 'hybrid' || m === 'cloud') {
-    if (!cfg.cloud.has_key) { modePending = m; drawModes(cfg); return; }
-    const body = m === 'cloud' ? { gemini_live: false, cloud_only: true }
-      : { gemini_live: false, cloud_only: false, provider: 'gemini', voice_engine: 'completa', ear: { engine: 'local' } };
-    if (await postSetup(body)) done(`Modo «${MODE_NAMES[m]}» activado.`);
-  } else if (m === 'local') {
-    if (await postSetup({ gemini_live: false, cloud_only: false, provider: 'local', ear: { engine: 'local' } })) done('Modo «100 % en tu PC» activado.');
-  }
-}
-if ($('modes')) for (const b of $('modes').querySelectorAll('[data-mode]')) b.onclick = () => chooseMode(b.dataset.mode);
+// ---------------------------------------------------------------- modo de funcionamiento y proveedor en vivo (modos.js)
+initModes({ getConfig: () => config, applyConfig, refreshConfig, toast });
 
 for (const b of $('provider').children) b.onclick = () => postConfig({ provider: b.dataset.value });
 
@@ -1460,76 +1336,6 @@ for (const b of document.querySelectorAll('.info[data-tip]')) {
     b.setAttribute('aria-expanded', String(!tip.hidden));
   };
 }
-
-async function postSetup(body, fail = 'No se pudo guardar.') {
-  const r = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (r.ok) { applyConfig(await r.json()); return true; }
-  let msg = fail;
-  try { msg = (await r.json()).detail || fail; } catch { /* sin detalle */ }
-  toast(msg, true);
-  refreshConfig();
-  return false;
-}
-const restartHint = () => { if (config.stt.restart_frees) toast('Listo. Para devolver toda la memoria que usaba el oído local, reinicia el companion.'); };
-$('cloud-only').onchange = async () => { if (await postSetup({ cloud_only: $('cloud-only').checked })) restartHint(); };
-// ---------------------------------------------------------------- proveedor en vivo (Live API)
-let liveCfg = null;
-function drawLive(lv, provider = null) {
-  liveCfg = lv;
-  const sel = $('live-provider');
-  if (!sel) return;
-  if (!sel.options.length) {
-    sel.replaceChildren(...lv.providers.map((p) => new Option(`${p.name}${p.free ? ` · ${p.free}` : ''}`, p.id)));
-  }
-  if (document.activeElement && $('live-box').contains(document.activeElement) && !provider) return;   // está escribiendo
-  const id = provider || lv.provider;
-  sel.value = id;
-  const p = lv.providers.find((x) => x.id === id) || lv.providers[0];
-  const same = id === lv.provider;
-  $('live-key').value = '';
-  $('live-key').placeholder = same && lv.has_key
-    ? (lv.own_key ? 'Clave guardada (escribe otra para cambiarla)' : 'Usa la clave de Gemini del cerebro')
-    : `Clave de ${p.name}`;
-  $('live-url').hidden = $('live-url-label').hidden = id !== 'custom';
-  if (id === 'custom') $('live-url').closest('details').open = true;
-  $('live-url').value = same ? (lv.url || '') : '';
-  $('live-models').replaceChildren(...(p.models || []).map((m) => new Option(m, m)));
-  $('live-model').value = same ? lv.model : ((p.models || [])[0] || '');
-  $('live-voice').replaceChildren(new Option('Automática (según el personaje)', ''), ...(p.voices || []).map((v) => new Option(v, v)));
-  $('live-voice').value = same ? (lv.voice || '') : '';
-  $('live-keys').hidden = !p.keys;
-  if (p.keys) $('live-keys').href = p.keys;
-  $('live-note').textContent = p.note || '';
-  $('live-state').textContent = same ? (lv.has_key ? `En uso: ${p.name}.` : `Falta la clave de ${p.name}.`) : 'Sin guardar.';
-  $('qmode-live-name').textContent = `${lv.name} · 0 GB GPU`;
-  if (modePending === 'live' && config) drawModes(config);
-}
-if ($('live-provider')) {
-  $('live-provider').onchange = () => liveCfg && drawLive(liveCfg, $('live-provider').value);
-  $('live-save').onclick = async () => {
-    const body = { provider: $('live-provider').value, model: $('live-model').value.trim(), voice: $('live-voice').value };
-    const key = $('live-key').value.trim();
-    if (key) body.key = key;
-    if (body.provider === 'custom') body.url = $('live-url').value.trim();
-    const activate = modePending === 'live';
-    if (await postSetup(activate ? { live: body, gemini_live: true } : { live: body })) {
-      $('live-key').value = '';
-      if (activate) modePending = null;
-      toast(activate ? 'Modo «En vivo» activado.' : 'Proveedor en vivo guardado.');
-      drawModes(config);
-    }
-  };
-}
-
-if ($('gemini-live')) $('gemini-live').onchange = async () => { if (await postSetup({ gemini_live: $('gemini-live').checked })) restartHint(); };
-for (const b of $('ear').children) b.onclick = async () => { if (await postSetup({ ear: { engine: b.dataset.value } })) restartHint(); };
-$('groq-save').onclick = async () => {
-  const key = $('groq-key').value.trim();
-  if (!key) { toast('Pega primero la clave de Groq.', true); return; }
-  $('groq-save').disabled = true;
-  if (await postSetup({ ear: { groq_key: key } })) { $('groq-key').value = ''; toast('Clave de Groq guardada.'); }
-  $('groq-save').disabled = false;
-};
 
 $('voice-auto').onchange = async () => {
   const r = await fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice_auto: $('voice-auto').checked }) });
@@ -1811,7 +1617,7 @@ function updateHit() {
     const still = !document.body.classList.contains('pet-moving');   // moviéndose, la barra está escondida
     const onUi = (still && !!(el && el.closest('.controls, #toast')) && document.body.classList.contains('hover'))
       || !!(el && el.closest('#text-form'))              // la cápsula para escribirle, siempre que esté abierta
-      || !!(el && el.closest('#asks, #control'));     // una tarjeta de permiso o «Parar» siempre se pueden pulsar
+      || !!(el && el.closest('#asks, #control, #sent-photo'));   // tarjetas de permiso, «Parar» y una foto suya
     const model = !petWorking && (avatar ? avatar.probeHit : !$('orb').hidden);
     hit = onUi || model;
     // Pasar el ratón por encima tras un rato sin hacerlo: te mira, sonríe y a veces saluda.

@@ -6,6 +6,37 @@ nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica 
 
 ## 0.11.2 — sin publicar
 
+- **Comenta tus partidas** (PC; Ajustes › Dispositivos › «Tus partidas»): Counter-Strike 2 y Dota 2 por la Game State
+  Integration de Valve, y League of Legends por la API local de la partida.
+  - Usa los datos oficiales del juego, no tu pantalla, y nunca habla encima de ti ni nombra a otros jugadores.
+  - Con el cerebro en la nube solo comenta lo importante, para no gastar la cuota.
+- **Memoria por significado** (PC y Mac): además de por palabras, trae los recuerdos y resúmenes antiguos que tratan
+  de lo mismo que dices aunque no compartan palabras.
+  - Usa un modelo pequeño (0,13 GB) en el procesador y nunca hace esperar la respuesta.
+  - Lo baja el instalador; si falta, Ajustes › Acciones y memoria tiene un botón para descargarlo.
+- **Solo si la nombras** (Ajustes › Dispositivos): para jugar en una llamada de Discord. Solo contesta cuando dices su
+  nombre o justo después de hablar con ella; lo demás ni se contesta ni se guarda. En la PC puede activarse solo
+  mientras otra aplicación usa el micrófono.
+- **Reconocer tu voz** (PC y Mac; Ajustes › Dispositivos): lees cuatro frases y solo contesta a tu voz, no a la tele
+  ni a otras personas, y solo tu voz la interrumpe.
+  - La huella se guarda cifrada y solo en esta PC; las grabaciones no se guardan.
+  - El modelo (25 MB) se descarga desde la tarjeta.
+- **Resumen matutino con el tiempo y el calendario** (Ajustes › Personaje): el primer saludo tras 8 horas puede
+  traer el tiempo de hoy en tu ciudad y lo que tienes hoy en tu calendario.
+  - El tiempo sale de Open-Meteo, sin cuenta. Del calendario basta su enlace privado iCal (Google o Outlook), que se
+    guarda cifrado.
+  - Sin internet saluda igual, a los 3,5 s como mucho.
+- **Pensamientos en pantalla** (Ajustes › Personaje, apagado al principio): de vez en cuando deja ver en una burbuja
+  algo que piensa y no dice.
+- **Te manda fotos suyas**: pídele una foto («hazte un selfie») y posa con la pose y el fondo que pegan con la charla.
+  La foto sale en una tarjeta para guardarla; se hace en tu equipo y solo cuando se la pides.
+- **Casa inteligente con Home Assistant**: la tarjeta de MCP admite servidores de tu red de casa con su token, que se
+  guarda cifrado y no vuelve a mostrarse. Lo que pide a un servidor de tu red va siempre con tarjeta, también con
+  «Acceso total».
+- **Historial de conversaciones con buscador** (Ajustes › Acciones y memoria): todos los mensajes con su fecha. Busca
+  sin mirar tildes y, al pulsar un resultado, abre lo que se dijo antes y después.
+- **Copiar informe** (Ajustes › Estado): un resumen del sistema y de los últimos errores para pedir ayuda, sin claves,
+  recuerdos, conversación, tu nombre ni direcciones IP. «Ver qué lleva» enseña lo que se copia.
 - **La Mochila añade sin pisar nada**:
   - Antes de importar dice qué trae. Si tiene otro perfil (nombre y año de nacimiento, que decide los temas +18) u otra
     personalidad elegida, pregunta si quieres usarlos; si no los marcas, se quedan los tuyos. Antes se cambiaban sin
@@ -25,9 +56,16 @@ nueva: sube la versión en `VERSION`, añade su apartado aquí arriba y publica 
 - **Companion Live guarda el año de nacimiento** de la bienvenida (antes lo perdía) y lo comprueba como la PC.
 - **Dependencias**:
   - `setuptools` 81.0.0 en la voz y `cookie` 0.18.3 en Companion Live.
-  - Una revisión semanal en la CI avisa si sale una vulnerabilidad nueva en alguna versión fijada.
+  - Una revisión semanal en la CI avisa si sale una vulnerabilidad nueva en alguna versión fijada, también en las de
+    Electron y three.js.
+  - Las acciones de GitHub de la CI van fijadas por su commit, y Dependabot propone las versiones nuevas.
   - Pillow y filelock de la voz no se pueden subir hasta actualizar F5-TTS. Sus fallos no afectan a la voz: está
     explicado en `scripts/herramientas/dependencias_aceptadas.txt`.
+- **Por dentro**:
+  - `server.py`, `session.py`, `main.js` y `avatar.js` se repartieron en módulos más pequeños, sin cambiar lo que
+    hacen.
+  - Las pruebas rápidas incluyen las de JavaScript de la interfaz (con el Node de Electron) y una revisión del Python
+    que encuentra nombres sin definir e imports que sobran.
 
 ## 0.11.1 — 2026-11-27
 

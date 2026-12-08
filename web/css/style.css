@@ -130,6 +130,22 @@ header > * { pointer-events: auto; }
   pointer-events: auto; user-select: text; cursor: pointer;
 }
 #mika-line:empty { display: none; }
+/* Pensamientos en pantalla: lo que piensa sin decirlo, en una nube con dos burbujitas debajo */
+#captions #thought-line {
+  position: relative; display: inline-block; max-width: min(86vw, 520px); margin: 0 0 16px;
+  padding: 7px 15px; border-radius: 18px; font-size: 0.86rem; font-style: italic; line-height: 1.4;
+  color: rgba(235, 235, 245, 0.88); background: rgba(40, 40, 54, 0.66); border: 1px dashed rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(16px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+#captions #thought-line[hidden] { display: none; }
+#captions #thought-line::before, #captions #thought-line::after {
+  content: ""; position: absolute; left: 50%; border-radius: 50%;
+  background: rgba(40, 40, 54, 0.66); border: 1px dashed rgba(255, 255, 255, 0.24);
+}
+#captions #thought-line::before { width: 9px; height: 9px; bottom: -11px; margin-left: -16px; }
+#captions #thought-line::after { width: 5px; height: 5px; bottom: -18px; margin-left: -22px; }
+#captions #thought-line.pop { animation: thought-in 0.35s var(--ease); }
+@keyframes thought-in { from { opacity: 0; transform: translateY(6px) scale(0.96); } to { opacity: 1; transform: none; } }
 
 /* Dock inferior estilo Apple */
 footer {
@@ -250,11 +266,13 @@ footer > form, footer > .controls { pointer-events: auto; }
 .ob-info { font-size: 0.82rem !important; color: var(--dim); }
 
 /* Campos de formulario nativos estilo macOS */
-.picker input[type="text"], .picker input[type="number"], .picker input[type="password"], .picker input[type="url"] {
+.picker input[type="text"], .picker input[type="number"], .picker input[type="password"], .picker input[type="url"],
+.picker input[type="search"] {
   width: 100%; padding: 10px 13px; border-radius: 10px; color: var(--ink); font-size: 0.9rem;
   border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); outline: none;
   transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
 }
+.picker input[type="search"] { -webkit-appearance: none; appearance: none; }
 .picker input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.22); background: rgba(255, 255, 255, 0.08); }
 .picker label:not(:first-child) { margin-top: 8px; }
 .picker a, .card.ob a { color: #5ac8fa; text-decoration: none; }
@@ -491,6 +509,22 @@ dd.bad { color: var(--danger); }
 }
 #toast.error { border-color: rgba(255, 69, 58, 0.5); color: #ffd0cd; }
 
+/* Fotos que te manda: una tarjeta con la foto arriba a la derecha (flotando, arriba y más pequeña) */
+#sent-photo {
+  position: fixed; z-index: 9; right: 18px; top: 76px; margin: 0; width: min(260px, 60vw); padding: 10px;
+  border-radius: 18px; background: rgba(28, 28, 34, 0.94); border: 1px solid var(--line);
+  backdrop-filter: saturate(180%) blur(24px); box-shadow: var(--specular), 0 18px 50px rgba(0, 0, 0, 0.55);
+  animation: chat-in 0.25s var(--ease);
+}
+#sent-photo[hidden] { display: none; }
+#sent-photo figcaption { margin: 2px 4px 8px; font-size: 0.78rem; color: var(--dim); }
+#sent-photo img { display: block; width: 100%; max-height: 52vh; object-fit: contain; border-radius: 12px; background: #0b0b10; }
+.sent-photo-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.floating #sent-photo {
+  left: 50%; right: auto; translate: -50% 0; top: calc(var(--pet-cut-top, 0px) + 8px); width: min(220px, 86vw); padding: 8px;
+}
+.floating #sent-photo img { max-height: 46vh; }
+
 /* Tarjetas de permiso de las acciones en la PC */
 #asks {
   position: fixed; z-index: 10; left: 50%; bottom: 108px; translate: -50% 0; width: min(392px, 92vw);
@@ -659,7 +693,8 @@ body.floating, html:has(body.floating) { background: transparent; }
 .floating .mic { width: 42px; height: 42px; }
 .floating .mic svg { width: 19px; height: 19px; }
 .floating #captions { width: 100%; margin: 0; opacity: 0; transition: opacity 0.25s; }
-.floating.talking #captions { opacity: 1; }
+.floating.talking #captions, .floating.thought-out #captions { opacity: 1; }
+.floating #captions #thought-line { max-width: 96%; padding: 6px 12px; font-size: 0.8rem; background: rgba(24, 24, 30, 0.9); }
 .floating #mika-line {
   display: inline-block; max-width: 96%; padding: 7px 13px; border-radius: 14px; font-size: 0.86rem; line-height: 1.38;
   background: rgba(24, 24, 30, 0.9); border: 1px solid var(--line); text-shadow: none;
@@ -722,3 +757,27 @@ body.floating, html:has(body.floating) { background: transparent; }
   background: rgba(24, 24, 30, 0.92);
 }
 body.photo-mode header, body.photo-mode footer, body.photo-mode #previews { opacity: 0.12; pointer-events: none; transition: opacity 0.25s; }
+
+/* Tus partidas (Ajustes › Escritorio): el estado de cada juego bajo su nombre. */
+.state-line { display: block; margin-top: 2px; color: var(--dim); font-size: 0.8rem; font-weight: 400; }
+/* Reconocer tu voz (Ajustes › Escritorio › Micrófono): las frases que lees al grabar, con la que toca resaltada. */
+.voice-phrases { margin: 10px 0 0; padding-left: 22px; font-size: 0.84rem; line-height: 1.5; color: var(--dim); }
+.voice-phrases li { margin: 4px 0; transition: color 0.2s, opacity 0.2s; }
+.voice-phrases li.now { color: var(--ink); font-weight: 600; }
+.voice-phrases li.done { opacity: 0.5; }
+/* Historial de conversaciones (Ajustes › Memoria): día, hora y quién; las palabras buscadas, marcadas. Con una
+   búsqueda, cada resultado abre debajo la conversación alrededor (.hist-context). */
+.history-list { max-height: 360px; }
+.history-list .hist-day { margin: 6px 2px 0; font-size: 0.74rem; font-weight: 600; color: var(--muted); text-transform: none; }
+.history-list .hist-row { flex-direction: column; gap: 2px; }
+.history-list .hist-row[data-role="user"] { background: var(--accent-soft); }
+.history-list .hist-row[tabindex] { cursor: pointer; }
+.history-list .hist-row[tabindex]:hover, .history-list .hist-row[tabindex]:focus-visible { outline: 1px solid var(--line); }
+.history-list .hist-row.focus { outline: 1px solid var(--accent); }
+.history-list mark { background: rgba(255, 214, 10, 0.32); color: inherit; border-radius: 3px; padding: 0 1px; }
+.history-list .hist-context { display: flex; flex-direction: column; gap: 4px; margin: 0 0 4px 14px; padding-left: 8px;
+  border-left: 2px solid var(--line); }
+/* «Copiar informe» (Ajustes › Estado): lo que se copia, tal cual. */
+.report-text { margin: 10px 0 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045); color: var(--dim); font-size: 0.74rem; line-height: 1.45; white-space: pre-wrap;
+  word-break: break-word; user-select: text; }

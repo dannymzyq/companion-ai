@@ -13,7 +13,8 @@
   arrastrando el archivo a la ventana; el recién subido queda activo. En la misma lista se cambia entre ellos o se
   quita uno propio. Un modelo cambia solo el cuerpo: el nombre y la voz son los de la voz elegida.
 
-Si un modelo trae expresiones más o menos marcadas, los pesos están en `EMOTIONS` y `setVoice` de `web/js/avatar.js`.
+Si un modelo trae expresiones más o menos marcadas, los pesos están en `EMOTIONS` (`web/js/avatar/emotions.js`) y
+`setVoice` (`web/js/avatar.js`).
 (`scripts\herramientas\vestir_vrm.py`, que vestía el modelo de Mika, queda como herramienta suelta.)
 
 ## Movimiento y emociones
@@ -29,10 +30,10 @@ los que cargues):
   hacia el centro, para que se vea menos de personaje de acción. Si falta el archivo, todo sigue como antes.
 - **Estilos según la emoción** (17 nov 2026): andar y estar de pie salen de The 100STYLE Dataset - Ian Mason
   (CC BY 4.0, `scripts/herramientas/anim_bvh.py`): neutro, alegre, triste, enfado, tímido, orgullo, pensar, ligero y nervioso
-  (`EMO_STYLE` en `avatar.js`; sin emoción, manda la personalidad). Se funden al cambiar, van a la par en la fase
+  (`EMO_STYLE` en `web/js/avatar/emotions.js`; sin emoción, manda la personalidad). Se funden al cambiar, van a la par en la fase
   de la marcha, y su ritmo y velocidad los usa la mascota para avanzar. El movimiento se marca algo más que la
   captura (`amp` de cada capa), más con alegría y menos con tristeza.
-- **Manos** (17 nov 2026): posturas con cada dedo por separado (`HANDS` en `avatar.js`: relax, grace, open, fist,
+- **Manos** (17 nov 2026): posturas con cada dedo por separado (`HANDS` en `web/js/avatar/hands.js`: relax, grace, open, fist,
   point, ok, pinch, thumb, peace; en los brazos, `hs`), cascada natural, un temblor mínimo de cada dedo en reposo y
   cada dedo con su velocidad (`FINGER_RATE`). El pulgar se opone (cruza hacia el índice) al cerrarse (`THUMB`).
   Gestos `[gesto:pulgar]` y `[gesto:paz]`; al hablar, `precisa` (pinza u OK).

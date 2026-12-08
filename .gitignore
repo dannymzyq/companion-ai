@@ -16,6 +16,8 @@ voz/modelos/
 models/whisper/
 models/piper/
 models/kokoro/
+models/significado/
+models/reconocer_voz/
 # instaladores creados con scripts\instalacion\crear_instalador.ps1
 dist/
 # compilación de la edición ligera en Rust

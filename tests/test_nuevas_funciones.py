@@ -1,6 +1,5 @@
 """Pruebas de las nuevas funciones: Gemini Live (reanudación + recordar), recordatorios persistentes y portapapeles."""
 import asyncio
-import json
 import os
 import time
 import unittest

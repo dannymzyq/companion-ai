@@ -167,6 +167,23 @@ y cuerpo mientras habla y puede guardar recuerdos; las conexiones largas se rean
 - **Pantalla compartida con Discord**: imagen y sonido se piden juntos, así funciona aunque Discord ya esté
   compartiendo la ventana del companion.
 
+## Cuándo te contesta (5 dic 2026)
+
+En Ajustes › Dispositivos › «Micrófono, oído y cámara» hay dos filtros para que no conteste a lo que no es para ella.
+Los dos usan el micrófono de la PC y no valen en el modo «En vivo» (ahí el audio va directo al proveedor).
+
+- **Solo si la nombras**: para jugar con amigos en Discord u otra llamada. Solo contesta cuando dices su nombre (vale
+  lo que suena igual y, en los nombres largos, una letra cambiada) o en los segundos siguientes a hablar con ella, y
+  una voz cualquiera no la interrumpe. Lo que no es para ella ni se contesta ni se guarda. «Durante una llamada» se
+  activa solo mientras otra aplicación usa el micrófono (no cuentan los navegadores) y avisa al empezar y al acabar;
+  «Siempre» lo deja puesto.
+- **Reconocer tu voz**: solo contesta a tu voz, no a la tele, a un vídeo ni a otras personas de la habitación, y solo
+  tu voz la interrumpe. Descarga el modelo (25 MB, corre en el procesador), pulsa «Grabar mi voz», lee las cuatro
+  frases y enciende «Solo contestar a mi voz». Se guarda una huella de tu voz, cifrada y solo en esta PC: las
+  grabaciones no se guardan y la huella no va en la Mochila. Las frases muy cortas («sí», «para») valen justo después
+  de hablar con ella o si la nombras. «Borrar mi voz» la quita.
+- Con los dos encendidos hacen falta las dos cosas: tu voz y su nombre.
+
 ## Memoria
 
 - **Corto plazo**: los últimos 14–28 mensajes van tal cual al modelo.
@@ -179,12 +196,28 @@ y cuerpo mientras habla y puede guardar recuerdos; las conexiones largas se rean
   nombres ni las palabras que salen en muchos resúmenes), los dos que más se parecen van con tu mensaje
   (`store.relevant_summaries`; no en el prompt de sistema, para no romper la caché). Con la historia real eso
   pasa en ~6 % de los mensajes.
+- **Por significado** (4 dic 2026, Ajustes › Acciones y memoria › «Diario de recuerdos y avisos», encendido por
+  defecto): además de por palabras, trae los recuerdos y resúmenes antiguos que tratan de lo mismo que dices aunque no
+  compartan palabras («la gata no para de maullar» trae lo que sabe de Luna); como mucho dos recuerdos y un resumen
+  por mensaje. Usa un modelo pequeño (0,13 GB) en el procesador: nada sale de la PC y nunca hace esperar la
+  respuesta. Lo descarga el instalador; si falta, la tarjeta enseña un botón para bajarlo.
 - **Datos sacados de los resúmenes**: el mismo resumen devuelve hasta tres datos duraderos nuevos («DATO: …»), que
   se guardan como los de `[recordar: …]`. Los que parecen privados (números largos, claves, documentos) se
   descartan. Antes el modelo casi nunca escribía `[recordar: …]` (9 datos en 633 mensajes).
 - Con la nube, cada resumen va primero a `BACKGROUND_MODEL` (`gemma-4-26b-a4b-it`, con mucha más cuota), para no
   gastar las 20 peticiones diarias de la conversación.
-- «Olvidar todo» borra las tres cosas (y devuelve su ánimo al de siempre).
+- **Historial de conversaciones** (Ajustes › Acciones y memoria, 5 dic 2026): cada mensaje, del más nuevo al más
+  viejo, con el día y la hora. El buscador encuentra los mensajes que tienen todas tus palabras, por el principio y sin
+  mirar tildes («cancion» encuentra «canciones»), y las marca; al pulsar un resultado se abre lo que se dijo justo antes
+  y después. Todo queda en esta PC y desde el teléfono emparejado no se ve.
+- **Resumen matutino** (Ajustes › Personaje): la primera vez que la abres tras 8 horas o más sin hablar, el saludo
+  menciona de pasada tus avisos de hoy y de qué hablaron la última vez. Desde el 5 dic 2026 puede traer también **el
+  tiempo de hoy** (escribe tu ciudad: sale de Open-Meteo, gratis y sin cuenta, y solo le llega la ciudad) y **lo que
+  tienes hoy en tu calendario** (pega su enlace privado en formato iCal: en Google Calendar, Configuración › tu
+  calendario › «Dirección secreta en formato iCal»; en Outlook, Calendario › Compartir › Publicar › ICS). Los dos son
+  opcionales. El enlace del calendario se guarda cifrado, no vuelve a mostrarse y se quita con «Quitar». Si no hay
+  internet o tarda, el saludo sale igual, sin eso, a los 3,5 s como mucho.
+- «Olvidar todo» borra las tres cosas y el historial (y devuelve su ánimo al de siempre).
 - **Ánimo** (16 nov 2026, `companion/mood.py`): cada `[emo:…]` mueve un ánimo (agrado y energía) que dura entre
   turnos y vuelve al habitual de la personalidad (vida media de 25 min). Va en el contexto del turno, con cuánto
   hace que no hablabais si son más de 6 horas. Solo se guardan dos números y la última emoción fuerte
@@ -198,6 +231,11 @@ rasgos, forma de hablar, muletillas, gustos, ánimo habitual, emociones que más
 cero. Las propias se guardan en `data\settings.json` (`personality`). El nombre, la edad, la voz, los límites, el
 +18 y las reglas no dependen de la personalidad. API: `GET /api/personality`, `POST /api/personality/select`,
 `POST /api/personality/custom`, `DELETE /api/personality/custom/{id}`.
+
+**Pensamientos en pantalla** (Ajustes › Personaje, 5 dic 2026, apagado al principio): de vez en cuando deja ver en una
+burbuja algo que piensa y no dice en voz alta, también en el modo flotante y mientras mira tu pantalla en silencio
+(«Mirada en vivo»). Como mucho uno cada 40 segundos; la burbuja se va sola a los 4–9 s. No funciona en el modo En vivo,
+donde todo lo que escribe el proveedor se oye.
 
 ## Mirar el modelo
 
@@ -244,6 +282,21 @@ Mientras flota, tu personaje vive en el escritorio. Todo se ajusta en Ajustes �
   las acciones sencillas (abrir una app o una web) solo se gira un momento. Nunca trae la ventana al frente.
 - Con un juego o un vídeo a pantalla completa se queda quieta. De las demás ventanas solo usa dónde están, nunca
   lo que muestran, y nada sale de tu PC.
+
+## Tus partidas (4 dic 2026)
+
+En Ajustes › Dispositivos › «Tus partidas» enciendes los juegos que quieras y comenta lo que pasa en ellos (ganar o
+perder, un triple, una racha larga, el MVP…) con los datos oficiales del juego: no mira tu pantalla ni lee la memoria
+del juego, y nunca habla encima de ti ni mientras espera una tarjeta.
+
+- **Counter-Strike 2 y Dota 2**: al encender uno se escribe un archivo de configuración en la carpeta del juego (la
+  Game State Integration de Valve) y al apagarlo se borra. Dota 2 necesita además `-gamestateintegration` en sus
+  opciones de lanzamiento (Steam › Dota 2 › Propiedades).
+- **League of Legends**: usa la API local que el propio juego abre durante la partida; no hay que instalar nada.
+- **Qué comenta**: «Normal» o «Solo lo importante». Con el cerebro en la nube solo comenta lo importante, y más
+  espaciado, porque cada comentario gasta una petición.
+- Solo habla de lo tuyo, nunca de los nombres de otros jugadores. Sus comentarios nunca hacen acciones en la PC y el
+  teléfono emparejado no los recibe.
 
 ## Acciones en tu PC (con permiso)
 
@@ -424,6 +477,11 @@ siempre que no haya un juego usando la tarjeta.
   0,2–0,7 s por turno).
 - En Ajustes › Estado se ve la memoria de vídeo en uso. Con un juego que use más de ~3 GB de vídeo, el modelo
   local no cabe: ahí conviene la nube.
+- **Copiar informe** (Ajustes › Estado): copia un resumen para pegarlo donde pidas ayuda, con la versión, el sistema,
+  la tarjeta gráfica, el modo, cada pieza y si va bien, las funciones encendidas, cuántos recuerdos y mensajes hay y
+  los últimos avisos y errores del registro. No lleva claves, recuerdos, conversación, tu nombre ni direcciones IP (las
+  tapa aunque salgan en el registro), y con `LOG_TEXT=1` no lleva el registro. «Ver qué lleva» enseña exactamente lo
+  que se copia.
 - El modelo pequeño (`e2b`) se equivoca más: a veces inventa un recuerdo o se le escapa una errata.
 
 ## En la ventana
@@ -453,6 +511,10 @@ siempre que no haya un juego usando la tarjeta.
 - **Modo Foto / Cabina**: el botón de cámara fotográfica de la barra inferior abre un estudio con encuadres (*retrato*,
   *plano medio*, *cuerpo entero*), fondos (*transparente*, *estudio oscuro*, *atardecer*, *neón*), poses, emociones y
   cuenta atrás 3-2-1 para guardar capturas PNG nítidas en alta resolución.
+- **Fotos que te manda** (5 dic 2026): pídele una foto suya («mándame una foto tuya», «hazte un selfie») y elige la
+  pose y el fondo que pegan con la charla. Cuando termina de hablar posa, se hace la foto con la cabina y sale en una
+  tarjeta con «Guardar» (a tus descargas) y «Cerrar». La foto se hace en tu equipo y no va a ningún sitio. Solo cuando
+  se la pides, nunca por su cuenta; en el modo En vivo no.
 - **Compañera de Enfoque (Pomodoro)**: en *Ajustes › Acciones y memoria › Enfoque y mini-juegos* (y en el indicador superior durante la sesión) puedes
   iniciar bloques de concentración **25/5** o **50/10** minutos con seguimiento de racha diaria; durante el bloque el
   personaje trabaja en silencio a tu lado y te avisa suavemente al llegar el descanso.
@@ -487,3 +549,9 @@ siempre que no haya un juego usando la tarjeta.
 - **Herramientas MCP** (*Ajustes › Acciones y memoria*, avanzado): conecta servidores MCP locales
   (`http://127.0.0.1:…`, transporte «Streamable HTTP», el de los SDK oficiales). Cada herramienta pide confirmación con
   una tarjeta, salvo que marques el servidor como de solo lectura. Si un servidor no responde, Ajustes dice por qué.
+- **Casa inteligente con Home Assistant** (5 dic 2026): en Home Assistant añade la integración «Model Context Protocol
+  Server» y crea un token de acceso de larga duración (tu perfil › Seguridad). En la tarjeta de MCP escribe
+  `http://IP-de-tu-Home-Assistant:8123/api/mcp` y pega el token como clave. Pídele «enciende la luz del salón» y sale
+  una tarjeta para que lo apruebes: lo que pide a un servidor de tu red va **siempre** con tarjeta, también con «Acceso
+  total». Solo valen servidores de esta PC o de tu red de casa (IP privada o nombre `.local`), nunca de internet. La
+  clave se guarda cifrada y no vuelve a mostrarse; quitar el servidor la borra.

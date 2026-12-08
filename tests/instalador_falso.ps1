@@ -19,6 +19,7 @@ Paso recursos; Write-Host "Tarjeta de 16 GB -> voz recomendada: completa"
 Paso oido
 foreach ($p in 0, 30, 60, 90) { Marca progreso $p "Oído (Whisper): $p %"; Start-Sleep -Milliseconds $pausa }
 Write-Host "barra`r 10%`r 50%`r 100%"
+Paso significado; foreach ($p in 0, 50, 100) { Marca progreso $p "Memoria por significado: $p %"; Start-Sleep -Milliseconds $pausa }
 if ($Voz -in "ligera", "ambas", "auto") { Paso ligera; Start-Sleep -Milliseconds $pausa } else { Marca omitido ligera }
 if ($Voz -ne "ligera") { Paso torch; Start-Sleep -Milliseconds ($pausa * 3); Paso f5; Start-Sleep -Milliseconds $pausa }
 else { Marca omitido torch; Marca omitido f5 }

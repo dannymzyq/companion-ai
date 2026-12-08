@@ -26,6 +26,8 @@ with _lock:
                                           done INTEGER NOT NULL DEFAULT 0, created_ts REAL NOT NULL,
                                           kind TEXT NOT NULL DEFAULT 'reminder');
     CREATE TABLE IF NOT EXISTS memory_backups (id INTEGER PRIMARY KEY, facts TEXT NOT NULL, ts REAL NOT NULL);
+    -- memoria por significado (companion/meaning.py): el vector de cada recuerdo o resumen, por la suma de su texto
+    CREATE TABLE IF NOT EXISTS vectors (key TEXT PRIMARY KEY, vec BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(done, due_ts);
     CREATE INDEX IF NOT EXISTS idx_summaries_last ON summaries(last_id);
     CREATE INDEX IF NOT EXISTS idx_memories_ts ON memories(ts);
@@ -46,10 +48,20 @@ with _lock:
         _db.executescript("""
         CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(fact, tokenize='unicode61 remove_diacritics 2');
         CREATE VIRTUAL TABLE IF NOT EXISTS summaries_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
+        -- historial de conversaciones con búsqueda (5 dic 2026): el texto de cada mensaje sin sus etiquetas
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(text, tokenize='unicode61 remove_diacritics 2');
         """)
         _HAS_FTS5 = True
     except sqlite3.OperationalError:
         _HAS_FTS5 = False
+
+
+_TAG = re.compile(r"\[\s*[^\W\d]+\s*:[^\]]*\]\s*")         # [accion: …], [emo: …]: la forma de tags.TAG
+
+
+def plain_message(text: str) -> str:
+    """Un mensaje como se lee en el historial: sin las etiquetas que se guardan con la respuesta."""
+    return re.sub(r"\s+", " ", _TAG.sub(" ", text or "")).strip()
 
 
 def _sync_fts():
@@ -67,6 +79,12 @@ def _sync_fts():
             if sc != sfc:
                 _db.execute("DELETE FROM summaries_fts")
                 _db.execute("INSERT INTO summaries_fts(rowid, text) SELECT id, text FROM summaries")
+            # Los mensajes, con el texto sin etiquetas (eso no lo hace SQLite): la primera vez, todos de golpe.
+            if _db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] != \
+                    _db.execute("SELECT COUNT(*) FROM messages_fts").fetchone()[0]:
+                _db.execute("DELETE FROM messages_fts")
+                _db.executemany("INSERT INTO messages_fts(rowid, text) VALUES (?, ?)",
+                                ((i, plain_message(t)) for i, t in _db.execute("SELECT id, text FROM messages").fetchall()))
             _db.commit()
         except sqlite3.Error:
             pass
@@ -78,6 +96,8 @@ _sync_fts()
 def add_message(role: str, text: str, emotion: str | None = None) -> int:
     with _lock:
         cur = _db.execute("INSERT INTO messages(role, text, emotion, ts) VALUES (?,?,?,?)", (role, text, emotion, time.time()))
+        if _HAS_FTS5:
+            _db.execute("INSERT INTO messages_fts(rowid, text) VALUES (?, ?)", (cur.lastrowid, plain_message(text)))
         _db.commit()
         return cur.lastrowid
 
@@ -85,6 +105,8 @@ def add_message(role: str, text: str, emotion: str | None = None) -> int:
 def delete_message(message_id: int):
     with _lock:
         _db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
+        if _HAS_FTS5:
+            _db.execute("DELETE FROM messages_fts WHERE rowid = ?", (message_id,))
         _db.commit()
 
 
@@ -112,6 +134,63 @@ def since(first_id: int) -> list[tuple[int, str, str]]:
     """Mensajes desde ese id, en orden: (id, rol, texto)."""
     with _lock:
         return _db.execute("SELECT id, role, text FROM messages WHERE id >= ? ORDER BY id", (first_id,)).fetchall()
+
+
+def counts() -> dict:
+    """Cuántos mensajes, recuerdos y resúmenes hay (para el informe de Ajustes › Estado): nunca cuáles."""
+    with _lock:
+        return {t: _db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("messages", "memories", "summaries")}
+
+
+# ---------------------------------------------------------------- historial de conversaciones (5 dic 2026)
+HISTORY_PAGE = 50
+_COLS = "id, role, text, ts"
+
+
+def _history_row(r) -> dict:
+    return {"id": r[0], "role": r[1], "text": plain_message(r[2]), "ts": r[3]}
+
+
+def search_terms(query: str) -> list[str]:
+    """Las palabras de una búsqueda: sin signos (así no hay sintaxis de FTS5 que colar) y de dos letras o más."""
+    return [w for w in (re.sub(r"\W+", "", w.lower()) for w in (query or "").split()) if len(w) >= 2][:8]
+
+
+def history(query: str = "", before: int = 0, limit: int = HISTORY_PAGE) -> dict:
+    """Ajustes › Memoria › Historial: los mensajes del más nuevo al más viejo, de `limit` en `limit` (`before`: el id
+    desde el que seguir). Con `query`, los que tienen todas sus palabras (por el principio y sin mirar tildes)."""
+    q = (query or "").strip()
+    terms = search_terms(q)
+    cap = before if before > 0 else 1 << 62
+    with _lock:
+        rows = None
+        if not terms:
+            rows = _db.execute(f"SELECT {_COLS} FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?",
+                               (cap, limit + 1)).fetchall()
+        elif _HAS_FTS5:
+            try:
+                ids = [r[0] for r in _db.execute(
+                    "SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? AND rowid < ? ORDER BY rowid DESC LIMIT ?",
+                    (" AND ".join(f'"{w}"*' for w in terms), cap, limit + 1)).fetchall()]
+                rows = _db.execute(f"SELECT {_COLS} FROM messages WHERE id IN ({','.join('?' * len(ids))}) "
+                                   "ORDER BY id DESC", ids).fetchall() if ids else []
+            except sqlite3.Error:
+                rows = None
+        if rows is None:                                  # sin FTS5: más lento y sin quitar tildes, pero igual
+            where = " AND ".join("lower(text) LIKE ?" for _ in terms)
+            rows = _db.execute(f"SELECT {_COLS} FROM messages WHERE id < ? AND {where} ORDER BY id DESC LIMIT ?",
+                               (cap, *[f"%{w}%" for w in terms], limit + 1)).fetchall()
+    return {"items": [_history_row(r) for r in rows[:limit]], "more": len(rows) > limit, "query": q, "terms": terms}
+
+
+def history_around(message_id: int, span: int = 6) -> dict:
+    """Un mensaje con lo que se dijo justo antes y después, en orden: para ver un resultado en su conversación."""
+    with _lock:
+        before = _db.execute(f"SELECT {_COLS} FROM messages WHERE id <= ? ORDER BY id DESC LIMIT ?",
+                             (message_id, span + 1)).fetchall()
+        after = _db.execute(f"SELECT {_COLS} FROM messages WHERE id > ? ORDER BY id LIMIT ?",
+                            (message_id, span)).fetchall()
+    return {"items": [_history_row(r) for r in [*reversed(before), *after]], "focus": message_id}
 
 
 def add_memory(fact: str, *, pinned: bool = False) -> bool:
@@ -272,6 +351,47 @@ def relevant_memories(query: str, skip_recent: int = 35, limit: int = 5, ignore:
                 pass
     scored = sorted(((len(words & _keys(f)), mid, f) for mid, f in older), reverse=True)
     return [f for n, _, f in scored if n >= 1][:limit]
+
+
+def older_memories(skip_recent: int = 35) -> list[tuple[int, str]]:
+    """Recuerdos no fijados que no van ya en el prompt (los `skip_recent` más recientes sí van): (id, texto)."""
+    with _lock:
+        return _db.execute("SELECT id, fact FROM memories WHERE pinned = 0 ORDER BY id DESC LIMIT -1 OFFSET ?",
+                           (max(0, skip_recent),)).fetchall()
+
+
+def older_summaries(skip_recent: int = 8) -> list[tuple[int, str, float]]:
+    """Resúmenes que no van ya en el prompt: (id, texto, fecha)."""
+    with _lock:
+        return _db.execute("SELECT id, text, ts FROM summaries ORDER BY id DESC LIMIT -1 OFFSET ?",
+                           (max(0, skip_recent),)).fetchall()
+
+
+def passages() -> list[str]:
+    """Los textos de todos los recuerdos y resúmenes (para calcular sus vectores)."""
+    with _lock:
+        return [r[0] for r in _db.execute("SELECT fact FROM memories UNION SELECT text FROM summaries").fetchall()]
+
+
+def load_vectors() -> dict[str, bytes]:
+    with _lock:
+        return dict(_db.execute("SELECT key, vec FROM vectors").fetchall())
+
+
+def save_vectors(items: list[tuple[str, bytes]]):
+    with _lock:
+        _db.executemany("INSERT OR REPLACE INTO vectors(key, vec) VALUES (?, ?)", items)
+        _db.commit()
+
+
+def prune_vectors(keep: set[str]) -> int:
+    """Quita los vectores de textos que ya no están (recuerdos borrados o cambiados). Devuelve cuántos quitó."""
+    with _lock:
+        gone = [k for (k,) in _db.execute("SELECT key FROM vectors").fetchall() if k not in keep]
+        if gone:
+            _db.executemany("DELETE FROM vectors WHERE key = ?", [(k,) for k in gone])
+            _db.commit()
+    return len(gone)
 
 
 def diary_search(query: str = "", limit: int = 100) -> dict:
@@ -470,11 +590,11 @@ def forget_all():
     with _lock:
         _db.executescript(
             "DELETE FROM messages; DELETE FROM memories; DELETE FROM summaries; "
-            "DELETE FROM reminders; DELETE FROM memory_backups;"
+            "DELETE FROM reminders; DELETE FROM memory_backups; DELETE FROM vectors;"
         )
         if _HAS_FTS5:
             try:
-                _db.executescript("DELETE FROM memories_fts; DELETE FROM summaries_fts;")
+                _db.executescript("DELETE FROM memories_fts; DELETE FROM summaries_fts; DELETE FROM messages_fts;")
             except sqlite3.Error:
                 pass
         _db.commit()

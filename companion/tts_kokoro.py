@@ -10,7 +10,6 @@ import hashlib
 import importlib.util
 import logging
 import threading
-from pathlib import Path
 from typing import AsyncIterator
 
 import httpx

@@ -72,6 +72,13 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   lleva un candado (mutex) para que dos arranques a la vez no lancen dos servidores. `iniciar.ps1 -SinVentana` lo arranca sin abrir la ventana.
 - Pruebas rápidas (segundos, sin GPU ni servidores, datos en una carpeta temporal): `.venv\Scripts\python.exe -m
   unittest discover -s tests -t .`. Córrelas tras cada cambio; cubren los frenos de acciones y control.
+  Desde el 5 dic 2026 incluyen las de JS de la interfaz (`tests/js/pruebas_web.mjs`, por `tests/test_web_js.py`): con
+  Node si lo hay y, si no, con el de Electron (`ELECTRON_RUN_AS_NODE=1`); la CI las corre además con Node 22. Solo
+  importan módulos que no tocan el DOM ni three.js al cargarse; de `orb.js` y `effects.js` se lee el texto. Las tablas
+  del personaje se corren con un `Pose` de verdad y un personaje de mentira (`fakeAvatar`): si una tabla empieza a leer
+  otra cosa del personaje, añádela ahí. `main.js` delega en `permisos.js` (tarjetas «¿Permitir?» y Ajustes › Acciones)
+  y `modos.js` (modo de funcionamiento y proveedor en vivo): sus funciones se importan por nombre y `initActions` /
+  `initModes` les pasan lo que leen de main.js (`config`, `floating`, `send`, `toast`…) como funciones.
 - Pruebas sin micrófono: `scripts\pruebas\prueba_componentes.py` y `scripts\pruebas\prueba_ws.py` (ver README).
 - Los `.ps1` llevan BOM UTF-8: Windows PowerShell 5.1 lee sin ella los acentos como ANSI. Mantenla al crearlos.
 - Versiones fijas: el instalador usa `requirements.lock` y `voz\requirements.lock` (uv 0.13.8 con su SHA-256).
@@ -79,6 +86,16 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
 - Registros: `iniciar.ps1` guarda las tres sesiones anteriores (`data\companion.1.log`…) y `voz_proc` la anterior
   de la voz (`voz.1.log`). Desde la 0.7.0 no llevan lo que se dice (`config.shown`: solo cuántos caracteres;
   `LOG_TEXT=1` en `.env` lo vuelve a escribir). Aun así, no los muestres ni los subas.
+  «Copiar informe» (Ajustes › Estado, 5 dic 2026, `companion/diagnostics.py`, `GET /api/diagnostics`, solo esta PC y
+  en `PAIRED_BLOCKED`): versión, sistema, tarjeta (nvidia-smi), modo y cada pieza, funciones encendidas (nunca qué
+  contienen: ni el registro de acciones ni los nombres de servidores MCP), cuántos mensajes y recuerdos hay y las
+  últimas 25 líneas WARNING/ERROR de `data\companion.log` (los tracebacks no: su última línea puede llevar datos).
+  Todo texto que no escribe el propio módulo pasa por `scrub`: claves guardadas (por `secret.reveal`, en memoria) y
+  tokens, enlaces con `pair=`/`token=`…, formas de clave (`AIza…`, `gsk_…`, `sk-…`, 32+ alfanuméricos), correos,
+  `C:\Users\<nombre>` y `/Users/<nombre>`, MAC e IP (salvo 127.0.0.1 y 0.0.0.0; las horas y versiones con puntos no se
+  tocan) y tu nombre como palabra suelta. Con `LOG_TEXT=1` no entra ninguna línea del registro. La interfaz
+  (`web/js/informe.js`) solo pregunta `?probe=1` al abrir Ajustes, porque armarlo tarda; al copiar añade la ventana
+  (escritorio o navegador, WebGL, pantalla). Sin permiso de portapapeles selecciona el texto para Ctrl+C.
   La ventana (17 nov 2026) escribe `data\ventana.log` (anterior: `ventana.1.log`; en pruebas `data\prueba`): errores
   y avisos de la consola de la página, «no responde» y caídas de la página o de la tarjeta gráfica. El bucle de
   dibujo (`tick` en main.js) nunca se para por un error (`tickPart`), las cargas de modelo van de una en una
@@ -107,7 +124,7 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   localStorage): `desktop/pet.js` mueve la ventana (gravedad hasta la barra de tareas, paseos, sentarse sobre la
   ventana activa y seguirla, ir al lado de la ventana de una acción «controlar» y volver) y manda a la página
   `pet:event` (cursor, activity, workmode, gesture); la página pone las animaciones (`avatar.setActivity`:
-  walk | carried | fall | sit | work, `ACTIVITIES` en avatar.js y su versión en orb.js; gestos internos `_toque` y
+  walk | carried | fall | sit | work, `ACTIVITIES` en `web/js/avatar/activities.js` y su versión en orb.js; gestos internos `_toque` y
   `_aterrizar`) y le manda los puntos del personaje (`avatar.anchors`: pies, asiento, cabeza), el estado y las
   acciones. La ventana activa la da `GET /api/desktop/scene` (`companion/desktop_scene.py`: solo posición y estado,
   nunca título ni contenido; el sondeo no va al registro). `control_start`/`control_step` llevan `window` (dónde
@@ -130,7 +147,8 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   de trabajo: la barra sube). Con los pies por debajo de la ventana, `A().feet` es el borde de abajo. `fitBar` (main.js)
   encoge la barra con `zoom` para que quepa en la ventana (mínimo 220 px de ancho).
   `prueba_mascota.py` mide los fps (`lastMoveFps`) y la barra con zoom (8b).
-- Animación (`web/js/avatar.js`): muelles por hueso (`SPRING`), ruido suave en lo ocioso, dedos por separado
+- Animación (`web/js/avatar.js`, con sus tablas en `web/js/avatar/` desde el 5 dic 2026: poses, manos y brazos,
+  emociones, gestos y actividades): muelles por hueso (`SPRING`), ruido suave en lo ocioso, dedos por separado
   (`ix` índice, `sp` abanico en `ARMS`). Para probar poses desde la consola: `await import('/js/avatar.js')` da
   `ARMS` editable en vivo; `avatar.sheet([...])` hace la hoja de contactos.
 - Animaciones grabadas (17 nov 2026, petición del usuario: «como ZZZ»): `web/anim/clips.json` (Quaternius UAL 1 y 2,
@@ -160,7 +178,7 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   VRM del usuario tiene ARKit, así que Audio2Face y las caras de TalkingHead no sirven). `web/js/lipsync.js` adapta
   wawa-lipsync (MIT: el aviso va en `web/js/CREDITOS.md`). Primeros planos en la consola: proyectar un hueso dentro de
   `renderer.render` durante `sheet` y recortar. Triste: `idle_triste` con `spine` 0,4 y `head` 0,25.
-- Bailes y vuelta (18 nov 2026, «más animaciones y bailes»): `DANCES` en avatar.js (clip, twist, ola, robot,
+- Bailes y vuelta (18 nov 2026, «más animaciones y bailes»): `DANCES` en `web/js/avatar/gestures.js` (clip, twist, ola, robot,
   saltitos; `_bailar` elige uno sin repetir con `a._dance`), `_girar` con `SPIN_PREP/TURN/END` (impulso al revés,
   giro quíntico en `_petTick`, passé y cabeza que «mira al frente»), pasatiempos nuevos `_ninja`, `_zombi`,
   `_llamar`, `_boxear`, `_concentrar` (públicos sin «_», `concentrarse`; en prompt.py, play.py y orb.js) con clips
@@ -168,7 +186,7 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   flotando: `frame` la sube y `anchors().feet` es el borde de abajo de la ventana.
   Coquetos (petición del usuario): `_sensual`, `_posar`, `_beso`, `_melena` (públicos sin «_»), sugerentes y nunca
   explícitos; NO van en HOBBIES. En play.py «sensual» va antes que «bailar».
-- Pasatiempos y rubor (17 nov 2026): `HOBBIES`/`BORED_AFTER`/`wake`/`endHobby` en avatar.js (gestos `_…` largos;
+- Pasatiempos y rubor (17 nov 2026): `HOBBIES`/`BORED_AFTER` (gestures.js) y `wake`/`endHobby` (avatar.js) (gestos `_…` largos;
   clip `spell` añadido a `WANTED`), interruptor «Se entretiene sola» (`companion.hobby`). Las pruebas que miran
   posiciones ponen `avatar.hobbyOn = false` (prueba_mascota). Rubor: `effects.attachBlush` (planos hijos de la
   cabeza, con profundidad) y `_onSkin` (rayo a la piel); la esfera sigue con los carteles.
@@ -259,6 +277,106 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
 - Memoria: los 8 resúmenes más recientes van en el prompt de sistema; los antiguos que comparten dos palabras con
   el mensaje van en el último mensaje (`store.relevant_summaries`). El resumen también saca líneas «DATO:»
   (`session.split_summary`, que descarta lo que parece privado).
+- Memoria por significado (`companion/meaning.py`, 4 dic 2026; solo PC y Mac):
+  - Qué hace: además de por palabras (FTS5), busca entre los recuerdos antiguos (los no fijados más allá de los 35
+    recientes, que ya van en el prompt) y los resúmenes más allá de los 8 recientes los que tratan de lo mismo que el
+    mensaje. Se mezclan con los de palabras por rangos recíprocos (RRF, k = 60): lo que sale por las dos va primero.
+    Lo usan `meaning.related_memories` / `related_summaries` desde `Session._messages`; van en el último mensaje,
+    como antes.
+  - Modelo: `paraphrase-multilingual-MiniLM-L12-v2` de sentence-transformers (Apache 2.0), revisión
+    `e8f8c211…`, archivo `onnx/model_quint8_avx2.onnx` (118 MB) más `tokenizer.json` (9 MB), en
+    `models\significado`, con su SHA-256 comprobado. onnxruntime en el procesador con 2 hilos; media de la última
+    capa y vector normalizado de 384 números; corta a 128 tokens.
+  - Elección (con `scripts/herramientas/calibrar_significado.py`: 40 recuerdos y 10 resúmenes inventados, 36 + 8
+    mensajes que tratan de lo mismo sin repetir palabras y 25 frases de charla):
+    - multilingual-e5-small (cuantizado de Xenova) comprime todo entre 0,78 y 0,87. Un umbral fijo encuentra
+      12 de 36 recuerdos con 0,28 colados por mensaje.
+    - granite-embedding-97m-multilingual-r2 (cuantizado para AVX2) da resultados parecidos o peores: AUC 0,86.
+    - MiniLM, al ser de paráfrasis, separa mejor las frases cortas: AUC 0,93.
+    - Los cuantizados para AVX-512 se descartaron porque en procesadores sin él (Ryzen 5800X) pueden saturar.
+  - Puntuación: al vector del mensaje se le resta el vector medio de 30 frases de charla genérica
+    (`meaning.GENERIC`). Así bajan los recuerdos que se parecen a cualquier cosa. Con eso, y como mucho 2 recuerdos y
+    1 resumen por mensaje:
+    - `MIN_MEMORY` 0,25 encuentra 18 de 36, cuela 0,08 por mensaje y solo en 1 de 25 frases de charla entra algo.
+    - `MIN_SUMMARY` 0,22 encuentra 2 de 8 sin colados; los resúmenes, largos, ya los encuentran bien las palabras.
+    - Las frases de calibración no están en `GENERIC`, y el script lo comprueba.
+  - Medido en esta PC (Ryzen 7 5800X): carga 1 s; el mensaje, 5 ms en otro hilo (`meaning.prepare`, mientras se
+    decide la acción; el turno lo espera como mucho 0,5 s y si no, va solo por palabras); la búsqueda, menos de 1 ms;
+    16 recuerdos, unos 70 ms.
+  - Vectores: tabla `vectors` de `companion.db`. La clave es el SHA-256 del modelo más el texto, así que otro modelo
+    o un texto editado dan otra clave. Los vectores entran en la copia diaria y se borran con «olvidar todo» y con
+    «Restablecer mis datos» (`meaning.forget` vacía también lo que hay en memoria).
+  - Los calcula un hilo de fondo al arrancar (`meaning.warm`, solo si hay algo que buscar) y cuando falta alguno.
+    Va por tandas de 16 con pausas: suele haber un juego abierto. Quita los de recuerdos que ya no están.
+  - Nunca frena un turno: sin modelo, con él apagado, si falla al cargar (`_failed`, no se reintenta) o si aún
+    carga, se busca solo por palabras. Los textos nunca van al registro, solo cuántos vectores hizo.
+  - Ajustes › Acciones y memoria: «Recordar también por significado» (`state["meaning"]`, encendido por defecto). Si falta el
+    modelo, porque la instalación es anterior o falló la descarga, aparece un botón que lo baja
+    (`POST /api/meaning/install`). Un teléfono emparejado no lo ve (`PAIRED_BLOCKED`).
+  - Instalador: paso `significado` en `instalar.ps1`, `instalar.sh`, la ventana y `desktop/instalando.html`. Si
+    falla, la instalación sigue. El desinstalador lo quita con «Programa». En las pruebas rápidas
+    `COMPANION_MEANING=0` impide cargar el modelo de verdad; `tests/test_significado.py` usa uno de juguete.
+- Partidas (`companion/gamestate.py`, 4 dic 2026; solo PC):
+  - CS2 y Dota 2 por la Game State Integration de Valve:
+    - Un archivo `gamestate_integration_companion.cfg` en su carpeta `cfg` hace que el juego mande su estado a
+      `POST /api/gamestate/<juego>` con un token de 32 bytes que solo está en ese archivo.
+    - El servidor rechaza lo que no llega de la propia PC, lo que trae `Origin` (una página web), los cuerpos de
+      más de 500 KB y un token que no coincide (`hmac.compare_digest`).
+    - Las bibliotecas de Steam salen del registro y de `libraryfolders.vdf`.
+    - Dota 2 necesita además `-gamestateintegration` en sus opciones de lanzamiento (la tarjeta lo explica).
+  - LoL: la API local de la partida (`https://127.0.0.1:2999/liveclientdata/allgamedata`) cada 2 s en partida y
+    cada 10 s fuera. Su certificado es de Riot y se acepta solo por ser la propia PC.
+  - Sucesos con peso: 3 importante, 2 normal, 1 menor (este nunca se comenta solo). `gamestate.pick` junta hasta
+    3 de tipos distintos en una frase.
+  - Ritmo (`Session.game_event`):
+    - Entre comentarios, 20 s (75 s con la nube, y entonces solo lo importante, por la cuota gratuita); lo
+      importante puede ir a los 6 s.
+    - Nunca habla mientras alguien habla, piensa o espera una tarjeta. Lo importante espera hasta 25 s a que haya
+      hueco.
+    - Va como instrucción (`GAME` en `prompt.py`), así que nunca dispara acciones. En vivo va por
+      `_live_send_text`. Un teléfono emparejado no lo recibe.
+  - Al prompt solo pasan datos del propio usuario, nunca nombres de otros jugadores: los escribe cualquiera.
+  - Ajustes › Dispositivos › «Tus partidas» (`web/js/partidas.js`). Al encender un juego se escribe su archivo y al
+    apagarlo se borra; al arrancar, `refresh_cfgs` lo rehace si cambió el puerto.
+  - En las pruebas de la interfaz, no enciendas esos interruptores: escribirían en la carpeta real del juego.
+    `tests/test_partidas.py` usa una biblioteca falsa.
+- Solo si la nombras (`companion/byname.py`, 5 dic 2026; PC, y en el Mac sin el modo de llamada):
+  - Modos (`state["by_name"]`): `off`, `call` (solo mientras otra aplicación usa el micrófono) y `always`.
+  - Llamada: el registro de privacidad de Windows (`CapabilityAccessManager\ConsentStore\microphone`, las de la
+    tienda y `NonPackaged`). Una app con `LastUsedTimeStart` y sin `LastUsedTimeStop` tiene el micrófono abierto. No
+    cuentan el propio companion (lo que cuelga de su carpeta) ni los navegadores. Se mira como mucho cada 3 s.
+  - Nombrarla (`byname.mentions`): el primer nombre del personaje, comparado por cómo suena (c/k/qu, z/s, v/b, ll/y,
+    sin h, sin letras dobles). Con 5 letras o más perdona una; los cortos, iguales. Después de nombrarla, 12 s
+    (`FOLLOW_S`) sin hacer falta, y otros 12 desde que termina de contestar.
+  - En la sesión: con el filtro, una voz no la interrumpe mientras habla y cada frase se transcribe aparte
+    (`Session._gated_turn`): lo que no es para ella ni se guarda ni se contesta, y el registro solo dice el motivo y
+    cuánto duró. En el modo «durante una llamada» avisa al empezar y al acabar la llamada. Solo con el micrófono de
+    la PC y fuera de «En vivo» (ahí el audio va directo al proveedor).
+- Reconocer tu voz (`companion/voiceprint.py`, 5 dic 2026; PC y Mac):
+  - Modelo: WeSpeaker ResNet34 de VoxCeleb (`Wespeaker/wespeaker-voxceleb-resnet34`, Apache 2.0), 26 MB en
+    `models\reconocer_voz`, revisión fijada y SHA-256 comprobado. No lo trae el instalador: se baja desde Ajustes
+    (`POST /api/voiceprint/install`, con `companion/downloads.py`, la misma descarga que la memoria por significado).
+  - Entrada: el fbank de Kaldi hecho con numpy (80 bandas mel de 20 a 8000 Hz, ventanas de 25 ms cada 10 ms,
+    Hamming, preénfasis 0,97, sin la media de cada banda), como lo da torchaudio a WeSpeaker. Salida: 256 números.
+  - Grabar (WebSocket `{"type": "voice_enroll", "on": true}`): las 4 frases siguientes de al menos 1,5 s de voz no
+    van al modelo; la huella es la media de las cuatro y solo se guarda si se parecen entre sí (`SELF_MATCH` 0,5).
+    Si en 4 minutos no termina, se deja. Las grabaciones no se guardan.
+  - La huella es un dato biométrico: va cifrada en settings.json como las claves (`("voiceprint", "print")` en
+    `secret.KEYS`), nunca vuelve a la interfaz, no va en la Mochila y se borra con «Borrar mi voz» o con
+    «Restablecer mis datos».
+  - Con el filtro encendido, cada frase se compara solo con sus tramas con voz (las que marca Silero en
+    `Session._frame`) y solo sus 3 primeros segundos, antes de Whisper: si no es tu voz no se transcribe (la tele no
+    gasta la tarjeta). Por debajo de 0,6 s de voz no se fía: vale solo justo después de hablar con ella o si la
+    nombras. Con «solo si la nombras» también encendido hacen falta las dos cosas.
+  - Mientras ella habla sí se escucha (a diferencia de «solo si la nombras»): si es tu voz, la corta; su propia
+    voz, que se cuela por los altavoces, no pasa el filtro.
+  - Medido (Ryzen 7 5800X, dos hilos): unos 75 ms por frase de 3 s; con un hilo, 35 ms por segundo de audio.
+  - Umbral (`MATCH` 0,40), con `scripts/herramientas/calibrar_voz.py` (6 voces de Piper hacen de personas):
+    - Frases normales: la misma voz da 0,72–0,95 (mediana 0,89) y otra como mucho 0,30.
+    - Frases cortas, de menos de 0,8 s de audio: la misma voz da 0,39–0,7 y otra como mucho 0,24.
+    - Las voces sintéticas son más limpias y más distintas que las reales. Se eligió un umbral bajo porque que no te
+      conteste molesta más que alguna frase de la tele.
+  - `tests/test_tu_voz.py` usa huellas de mentira: no hace falta el modelo ni el micrófono.
 
 ## Dependencias externas
 - Voz completa: servidor propio `voz\servidor.py` (F5-TTS, puerto 8210, sin token, solo 127.0.0.1), con su
@@ -324,6 +442,15 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
   - `models/kokoro/` está en `.gitignore`.
 - MCP: un servidor nuevo NO es de solo lectura (con tarjeta siempre) y `readOnlyHint` no cuenta. Lo que devuelve
   una herramienta no va al registro.
+  - Home Assistant (5 dic 2026): `mcp_client._valid_local_url` admite también tu red de casa (`_home_host`: IP
+    privada IPv4 o ULA IPv6, o un nombre `*.local`; no 169.254.x, ni 0.0.0.0, ni nombres de internet como
+    `192.168.1.50.nip.io`, ni usuario:clave en la dirección) y sigue sin redirecciones ni proxies, y nunca con el
+    puerto del propio companion ni el de la voz. Cada servidor puede llevar una clave: va en `mcp_tokens`
+    ({id: token}), cifrada con la entrada comodín `("mcp_tokens", "*")` de `secret.KEYS` (`secret.fields` la expande;
+    también la usa `diagnostics._secrets`), sale como `Authorization: Bearer …` (también en el saludo) y a la interfaz
+    solo llega `has_token`. Quitar el servidor borra su clave. Un servidor de la red nunca es de solo lectura
+    (`config()` lo fuerza: `lan`), así que `Session._ask` siempre saca la tarjeta. 401/403 dicen si falta la clave o
+    está mal. Home Assistant usa `/api/mcp` (Streamable HTTP).
 - Modo En Casa (27 nov 2026, `companion/pairing.py` y `server._client_kind`):
   - El fallo: `_paired_request_ok` daba por local cualquier petición con `Host: localhost`. Con `HOST=0.0.0.0` (lo
     que hacía falta para usarlo), un equipo de la red exportaba los recuerdos, cambiaba ajustes y leía el token.
@@ -336,7 +463,7 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
     Si uvicorn sale con `sys.exit`, se captura. `server._lan_sync` lo abre al arrancar y lo sigue al interruptor. Con
     `HOST=0.0.0.0` no se abre (`WIDE`).
   - Teléfono emparejado (`kind == "paired"`): solo GET, sin `PAIRED_BLOCKED` (mochila, emparejamiento, MCP,
-    actualización). Su WebSocket crea `Session(remote=True)`: `actions_on()` da False, así que no hay acciones,
+    actualización, partidas, memoria por significado, «Solo si la nombras», tu voz, historial e informe). Su WebSocket crea `Session(remote=True)`: `actions_on()` da False, así que no hay acciones,
     control de ventanas ni MCP, y el prompt no las ofrece.
   - Apagar o renovar: `stop_lan` y `_drop_paired` cierran los WebSocket de los teléfonos. El `?pair=` de una página se
     cambia por la cookie con una redirección 303.
@@ -588,6 +715,38 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
 - Memoria: `store.py` (messages, memories, summaries con modo WAL, `RLock` e índice SQLite FTS5 `memories_fts` /
   `summaries_fts`, recuerdos fijados `pinned` y filtro `_PRIVATE` contra contraseñas, claves API y tarjetas); los
   resúmenes los hace `Session._summarize` en ratos de calma.
+  - Historial de conversaciones (5 dic 2026): `messages_fts` (FTS5, `remove_diacritics 2`) con el texto de cada
+    mensaje SIN etiquetas (`store.plain_message` quita `[accion: …]`, que se guarda con la respuesta): así buscar
+    «abrir» no encuentra la etiqueta. Por eso no hay triggers de SQLite: lo mantienen `add_message`, `delete_message`
+    y `forget_all`, y `_sync_fts` lo rehace entero al arrancar si los recuentos no casan (la primera vez, o tras volver
+    a una copia). `store.history` busca con todas las palabras por prefijo (`search_terms` quita los signos, así no
+    entra sintaxis de FTS5) de 50 en 50 hacia atrás (`before`), y `history_around` da el contexto de un resultado.
+    `GET /api/history` y `/api/history/{id}` (`api_memory.py`) están en `PAIRED_BLOCKED`. La interfaz
+    (`web/js/historial.js`) marca lo buscado con la misma regla (sin tildes, al empezar palabra: `marks`).
+- Resumen matutino con el tiempo y el calendario (5 dic 2026, `companion/briefing.py`, interfaz en `web/js/resumen.js`):
+  - El saludo (`Session._build_greeting`, ya `async`) solo lo arma tras ≥8 h sin hablar. `briefing.notes()` pide el
+    tiempo y el calendario a la vez y se queda con lo que llegue en `WAIT_S` (3,5 s; lo que tarda se cancela). Lo
+    guarda 30 min (el tiempo) y 15 min (el calendario), con la fecha en la clave. Por esa espera el saludo va en su
+    propia tarea (`Session._greet`): `on_message` corre en el mismo bucle que recibe el audio del WebSocket.
+  - Ajustes: `POST /api/setup {briefing: {city, ics, remove_ics}}`. La ciudad se busca en la geocodificación de
+    Open-Meteo al guardarla (lat/lon a 2 decimales). El enlace se prueba antes de guardarlo (`parse_ics`), así el error
+    sale en Ajustes; `webcal://` pasa a `https://` y `http://` solo vale en la red local. El enlace va cifrado
+    (`("briefing", "ics")` en `secret.KEYS`, y por eso `diagnostics._secrets` también lo tapa) y a la interfaz solo
+    llega `briefing.config()` = `{city: etiqueta, has_calendar}`. Su campo es de contraseña, como las claves: no se ve
+    al pegarlo (por si compartes pantalla). La tarjeta (`#briefing-extra`) empieza oculta y solo sale si la
+    configuración trae `briefing` y el interruptor está encendido: el teléfono y Companion Live no lo traen y no tienen
+    quién guarde la ciudad ni el enlace (antes salía igual, porque el interruptor empieza marcado y el teléfono no manda
+    `morning_briefing`). La mochila lleva una lista cerrada de campos: no lo lleva. El registro dice
+    «sin tiempo (ConnectError)», nunca el enlace ni los títulos. Comprobado contra Open-Meteo de verdad (geocodificar y
+    pronóstico) el 5 dic 2026.
+  - Lector de iCal propio, sin dependencias: deshace las líneas dobladas, ignora lo que va dentro de un VALARM (su
+    SUMMARY no es el título) y entiende DTSTART/DTEND en UTC, con TZID (las zonas con nombre de Windows cuentan como
+    hora local) o flotantes, días enteros (el DTEND no cuenta), RRULE DAILY/WEEKLY/MONTHLY/YEARLY con INTERVAL, BYDAY
+    (también `1MO`, `-1FR`), BYMONTHDAY (también negativos), BYMONTH, UNTIL y COUNT, EXDATE, RECURRENCE-ID y
+    STATUS:CANCELLED. Las repeticiones se cuentan en la zona del evento (`_shift`: los lunes a las 03:00 UTC son
+    domingos en México). Un evento que acaba justo a medianoche no sigue al día siguiente; uno que viene de ayer sale
+    como «hasta las HH:MM».
+  - Pruebas: `tests/test_resumen_manana.py`, sin red: Open-Meteo y el calendario se simulan con `briefing._get`.
 - Mejoras técnicas y nuevos módulos (24 nov 2026):
   - **Seguridad y aislamiento**: filtro de Host propio (`security_and_cache_middleware`, `127.0.0.1` / `localhost`; desde
     el 27 nov 2026 decide por la dirección de quien llama, ver «Modo En Casa» arriba) y token `HttpOnly` de *Modo En
@@ -619,9 +778,31 @@ Conversación por voz en tiempo real con Mika (avatar VRM). Ver `README.md` para
 - Nunca subas ni muestres `.env`, modelos `.vrm` ni `data/`. Excepción (decisión del usuario, 15 nov 2026):
   `models/avatar1.vrm` y `avatar2.vrm` (muestras de VRoid, licencia con redistribución) sí van en git, para que
   el instalador los traiga. `mika.vrm`, `chica.vrm`, `chico.vrm` y `mika_base.vrm` siguen fuera.
-- Las poses de `web/js/avatar.js` están en convención VRM 1.0; los VRM 0.x se corrigen invirtiendo X y Z al aplicar.
-- Etiquetas del LLM: `[emo:…]`, `[gesto:…]`, `[recordar: …]`, `[accion: …]`. Si añades una emoción o gesto, hazlo en
-  `companion/prompt.py` y en `web/js/avatar.js` a la vez (y los efectos de la emoción, en `web/js/effects.js`).
+- Las poses de `web/js/avatar/` están en convención VRM 1.0; los VRM 0.x se corrigen invirtiendo X y Z al aplicar.
+- Etiquetas del LLM: `[emo:…]`, `[gesto:…]`, `[recordar: …]`, `[accion: …]`, `[pensar: …]`. Si añades una emoción o
+  gesto, hazlo en `companion/prompt.py` y en `web/js/avatar/emotions.js` o `gestures.js` a la vez (y los efectos de la
+  emoción, en `web/js/effects.js`).
+  - `[pensar: …]` (5 dic 2026, «Pensamientos en pantalla», `profile.thoughts()`, apagado por defecto): el prompt solo
+    lo explica con la opción encendida (`prompt.THOUGHTS` en el bloque de formato; nunca en vivo, donde lo escrito se
+    oye) y la mirada en vivo añade `OBSERVE_THOUGHT` («[silencio] [pensar: …]»). `TagStream` lo saca como cualquier
+    etiqueta (`thoughts`, `take_thought` da el primero una sola vez) y `Session._think` lo manda como
+    `{type: "thought"}` uno cada `THOUGHT_GAP` (40 s). El enseñado se guarda con la respuesta (`… [pensar: …]`, como
+    las acciones: si el historial nunca los tiene, un modelo pequeño deja de escribirlos); `store.plain_message` lo
+    quita para el historial y su búsqueda. Uno pensado en silencio no se guarda: va a `comments` para no repetirlo.
+    La burbuja es `#thought-line` (`web/js/pensamientos.js`, `body.thought-out` la deja ver en el flotante). El
+    interruptor (`#thoughts-row`) empieza oculto y sale con la primera configuración que trae `thoughts`: en el teléfono
+    y en Companion Live, que no lo tienen, no aparece.
+  - `[foto: pose | fondo]` (5 dic 2026, fotos que te manda): solo vale en el turno en que se la pides
+    (`play.guess_photo`, que exige que sea para ella: «envíame la foto que te pasé» no cuenta). Ese turno añade
+    `prompt.PHOTO` a tu mensaje (nunca al prompt de sistema) con las poses (`PHOTO_POSES` = gestos de la cabina) y los
+    fondos (`PHOTO_SCENES` = ambientes de `web/js/photo.js`; la prueba de JS comprueba que coinciden). Si el modelo
+    olvida la etiqueta, `Session._photo` elige la pose por la emoción (`PHOTO_BY_EMOTION`) y el fondo por la hora. Se
+    manda `{type: "photo", pose, scene, emotion}` y se guarda con la respuesta. `web/js/fotos.js` espera a que acabe de
+    hablar (`onPlaybackEnd`, o 1,2 s si no suena nada), hace el gesto, pone la luz del fondo (`setLighting`), captura
+    con `capturePng` y la enseña en `#sent-photo` (clicable también en el flotante: `updateHit`). Interrumpirla la
+    cancela. La captura espera a que el gesto llegue a su mitad en el reloj del propio personaje (`waitForPose`, tope
+    5 s), no en el de la pared: cada cuadro avanza como mucho 0,05 s, así que a pocos cuadros por segundo (jugando, o
+    en el panel de navegador oculto) la foto salía antes de la pose.
 - Poses del avatar: se revisan con `window.companion.avatar.sheet([...])` (hoja de contactos) en el panel de
   navegador contra el servidor de prueba. Los brazos se escriben para el izquierdo y se reflejan.
 - El prompt de sistema no debe llevar nada que cambie por turno (hora, lo que ve): eso va en `turn_context` y en

@@ -1,0 +1,13 @@
+# Dependabot solo para las acciones de GitHub de los flujos. Van fijadas por commit (SHA, con la versión en un
+# comentario) para que nadie pueda cambiar su código moviendo una etiqueta; esto abre un pull request cuando sale una
+# versión nueva, con el SHA y el comentario al día. Las librerías de Python, Rust y JavaScript no pasan por aquí: las
+# revisa la comprobación semanal contra OSV (dependencias.yml) y se actualizan a mano (fijar_versiones.ps1).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      acciones:
+        patterns: ["*"]

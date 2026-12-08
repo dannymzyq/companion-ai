@@ -11,7 +11,10 @@ import os
 import subprocess
 import sys
 
-KEYS = (("cloud", "key"), ("ear", "groq_key"), ("live", "key"))     # dónde hay claves dentro de settings.json
+KEYS = (("cloud", "key"), ("ear", "groq_key"), ("live", "key"),     # dónde hay claves dentro de settings.json,
+        ("voiceprint", "print"),                                    # la huella de tu voz (dato biométrico),
+        ("briefing", "ics"),                                        # el enlace privado de tu calendario (es una llave)
+        ("mcp_tokens", "*"))                                        # y la clave de cada servidor MCP («*»: todas)
 _DPAPI, _KEYCHAIN = "dpapi:", "llavero:"
 _SERVICE = "Companion"
 _cache: dict[str, str] = {}                        # lo cifrado → la clave (el Llavero es un proceso por lectura)
@@ -88,12 +91,21 @@ def unprotect(value: str) -> str:
     return plain
 
 
+def fields(box, field: str) -> list[str]:
+    """Los campos con clave de una sección: `field`, o todos los de texto si es «*» (una clave por servidor MCP)."""
+    if not isinstance(box, dict):
+        return []
+    names = list(box) if field == "*" else [field]
+    return [k for k in names if isinstance(box.get(k), str) and box[k]]
+
+
 def _each(state: dict, fn) -> dict:  # fn(valor, nombre)
     out = dict(state)
     for section, field in KEYS:
         box = out.get(section)
-        if isinstance(box, dict) and box.get(field):
-            out[section] = {**box, field: fn(box[field], f"{section}.{field}")}
+        names = fields(box, field)
+        if names:
+            out[section] = {**box, **{k: fn(box[k], f"{section}.{k}") for k in names}}
     return out
 
 
@@ -109,5 +121,4 @@ def reveal(state: dict) -> dict:
 
 def has_plain(state: dict) -> bool:
     """¿Queda alguna clave sin proteger (guardada por una versión anterior)?"""
-    return any(isinstance(state.get(s), dict) and isinstance(state[s].get(f), str) and state[s][f]
-               and not state[s][f].startswith((_DPAPI, _KEYCHAIN)) for s, f in KEYS)
+    return any(not state[s][k].startswith((_DPAPI, _KEYCHAIN)) for s, f in KEYS for k in fields(state.get(s), f))

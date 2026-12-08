@@ -273,6 +273,7 @@ $definicion = [ordered]@{
     interfaz  = @("Interfaz y app de escritorio", 6)
     recursos  = @("Revisando tu PC", 1)
     oido      = @("El oído (Whisper, 1,5 GB)", 12)
+    significado = @("Memoria por significado (122 MB)", 2)
     ligera    = @("Voz ligera (Piper, 380 MB)", 4)
     torch     = @("Voz completa: PyTorch (unos 3 GB)", 25)
     f5        = @("Voz completa: F5-TTS y su modelo (1,4 GB)", 10)

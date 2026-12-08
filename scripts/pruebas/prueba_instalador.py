@@ -98,7 +98,7 @@ def real(base: Path):
     copia(raiz)
     # runtime\python no: uv guarda dentro un enlace de directorio que una copia rompe. uv y Python se descargan
     # (unos 50 MB: así se prueban esas descargas y la suma de uv); su caché de librerías sí se enlaza.
-    for c in ("runtime/cache", "models/whisper", "desktop/electron", "web/vendor"):
+    for c in ("runtime/cache", "models/whisper", "models/significado", "desktop/electron", "web/vendor"):
         enlazar(ROOT / c, raiz / c)
     r = ventana(raiz / "scripts" / "instalacion" / "ventana_instalar.ps1", base / "real", timeout=1800, COMPANION_UI_VOZ="ligera",
                 COMPANION_UI_SIN_OLLAMA="1", COMPANION_PRUEBA_ACCESOS=str(base / "accesos"))
@@ -201,7 +201,7 @@ def paquete_real(base: Path):
     if not exe:
         return
     destino = base / "Program Files" / "Companion"
-    for c in ("runtime/cache", "models/whisper", "desktop/electron", "web/vendor"):     # lo grande, enlazado
+    for c in ("runtime/cache", "models/whisper", "models/significado", "desktop/electron", "web/vendor"):     # lo grande, enlazado
         enlazar(ROOT / c, destino / c)
 
     def instalar(fotos: str) -> dict:

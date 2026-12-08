@@ -1,6 +1,7 @@
 """Trae a la carpeta del proyecto los modelos que el companion necesita (lo llama el instalador):
 
     --oido      Whisper large-v3-turbo y small → models/whisper/large-v3-turbo y small (1,5 GB + 0,5 GB)
+    --significado  el modelo de la memoria por significado → models/significado (122 MB)
     --ligera    voces de Piper                → models/piper                    (380 MB)
     --completa  F5-TTS en español y su vocoder → voz/modelos                    (1,3 GB)
     --ollama M  el modelo local M con Ollama, por su API (para ver el progreso)
@@ -67,6 +68,25 @@ def _whisper(nombre: str, gb: float):
         download_model(nombre, output_dir=str(destino))
     finally:
         parar()
+
+
+def significado():
+    from companion import meaning
+    if meaning.files_present():
+        return print("Memoria por significado: el modelo ya esta en models/significado")
+    print(f"Memoria por significado: descargando su modelo ({meaning.SIZE_MB} MB)...", flush=True)
+
+    async def con_progreso():
+        tarea = asyncio.create_task(meaning.install())
+        while not tarea.done():
+            await asyncio.sleep(0.5)
+            if meaning.progress.get("status") == "descargando":
+                pct = meaning.progress.get("percent", 0)
+                progreso(pct, f"Memoria por significado: {pct} % de {meaning.SIZE_MB} MB")
+        await tarea
+    asyncio.run(con_progreso())
+    if meaning.progress.get("error"):
+        sys.exit(f"Memoria por significado: {meaning.progress['error']}")
 
 
 def ligera():
@@ -155,4 +175,5 @@ if __name__ == "__main__":
         ollama(args[1])
     else:
         for paso in args:
-            {"--oido": oido, "--ligera": ligera, "--completa": completa, "--recomendar": recomendar}[paso]()
+            {"--oido": oido, "--significado": significado, "--ligera": ligera, "--completa": completa,
+             "--recomendar": recomendar}[paso]()

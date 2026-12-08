@@ -260,6 +260,8 @@ class GeminiLiveSessionTests(unittest.IsolatedAsyncioTestCase):
         return sess, browser
 
     async def _drain(self, sess):
+        if sess.side:                 # el saludo va aparte: puede esperar al tiempo y al calendario (briefing.py)
+            await asyncio.gather(*list(sess.side))
         if sess.live_task:
             await asyncio.wait_for(sess.live_task, 5)
         if sess.side:

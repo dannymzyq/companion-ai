@@ -10,21 +10,33 @@ Cómo está hecho, cómo probarlo y cómo publicar una versión. Las reglas para
 | Módulo | Qué hace |
 | --- | --- |
 | `server.py`, `__main__.py` | API HTTP y WebSocket; rechaza peticiones de otros orígenes o con otro `Host` |
-| `session.py` | La conversación: turnos, voz por frases, temporizadores, recordatorios, modo en vivo |
+| `server_common.py`, `api_memory.py`, `api_desktop.py` | Guardas comunes (mismo origen, solo esta PC, tareas de fondo) y las rutas de Ajustes › Acciones y memoria y Ajustes › Dispositivos |
+| `session.py`, `session_live.py` | La conversación: turnos, voz por frases, temporizadores, recordatorios; la mitad «En vivo», aparte |
 | `llm.py` | Cerebro: Gemini y otros proveedores compatibles con OpenAI, u Ollama; relevo de modelos |
 | `gemini_live.py`, `realtime.py` | Conversación en vivo (Gemini Live y protocolo OpenAI Realtime) |
 | `stt.py`, `stt_cloud.py`, `vad.py`, `voicecheck.py` | Oído: Whisper local o en la nube, detección de voz, comprobación de lo dicho |
 | `tts.py`, `tts_light.py`, `tts_cloud.py`, `voz_proc.py`, `pronounce.py` | Voz completa (F5, `voz/`), ligera (Piper) y en la nube (Edge) |
 | `prompt.py`, `tags.py`, `personality.py`, `mood.py`, `play.py` | Personaje: prompt, etiquetas `[emo:…]`/`[gesto:…]`, personalidades, ánimo, gestos por voz |
-| `store.py` | SQLite: mensajes, recuerdos, resúmenes, recordatorios |
+| `store.py` | SQLite: mensajes (con su índice de búsqueda para el historial), recuerdos, resúmenes, recordatorios |
+| `meaning.py`, `downloads.py` | Memoria por significado (modelo pequeño en el procesador) y descargas con su SHA-256 |
+| `byname.py`, `voiceprint.py` | Filtros del micrófono: «Solo si la nombras» y «Reconocer tu voz» |
+| `gamestate.py` | Tus partidas: CS2 y Dota 2 (Game State Integration) y LoL (API local) |
 | `actions.py`, `control.py`, `control_task.py`, `desktop_scene.py` | Acciones en la PC (catálogo cerrado) y uso de ventanas en segundo plano |
+| `mcp_client.py` | Herramientas MCP de esta PC o de tu red (Home Assistant), con su clave cifrada y con tarjeta |
 | `profile.py`, `state.py`, `secret.py`, `config.py` | Ajustes guardados, recursos de la tarjeta, claves cifradas (DPAPI / Llavero), `.env` |
 | `models.py`, `vrm.py` | Modelos 3D incluidos y propios |
 | `lifecycle.py`, `update.py` | Arranque, apagado y aviso de versión nueva |
+| `diagnostics.py` | «Copiar informe» de Ajustes › Estado: el resumen para pedir ayuda, sin nada privado (`scrub`) |
+| `briefing.py` | Resumen matutino: el tiempo (Open-Meteo) y tu calendario de hoy (enlace iCal cifrado, lector propio) |
 
-**Interfaz (`web/`):** `main.js` (todo lo demás lo arranca), `avatar.js` + `face.js` + `clips.js` + `lipsync.js` +
+**Interfaz (`web/`):** `main.js` (todo lo demás lo arranca), `avatar.js` (el motor) + `avatar/` (sus tablas: `pose.js`,
+`hands.js`, `emotions.js`, `gestures.js`, `activities.js`, `util.js`) + `face.js` + `clips.js` + `lipsync.js` +
 `effects.js` + `props.js` (personaje VRM), `orb.js` (la esfera), `audio.js` + `mic-worklet.js`, `vision.js` (cámara y
-pantalla), `onboarding.js`, `personality.js`, `loading.js`, `platform.js` (textos del Mac).
+pantalla), `onboarding.js`, `personality.js`, `loading.js`, `platform.js` (textos del Mac), `permisos.js` (la tarjeta
+«¿Permitir?» de cada acción y Ajustes › Acciones), `modos.js` (el modo de funcionamiento y el proveedor «En vivo»),
+`historial.js` (historial de conversaciones con búsqueda), `informe.js` («Copiar informe»), `resumen.js` (resumen
+matutino con el tiempo y el calendario), `pensamientos.js` (la burbuja de lo que piensa), `fotos.js` (las fotos que te manda), `partidas.js`,
+`significado.js`, `nombre.js` y `tuvoz.js` (tarjetas de Ajustes de esas funciones).
 
 **Escritorio (`desktop/`, Electron):** `main.js` (una sola página que pasa entre la ventana y la flotante, bandeja,
 atajos, permisos), `pet.js` (mascota), `picker.html` (qué compartir), `mac.js` (arranque de la app del Mac),
@@ -113,13 +125,22 @@ estaba en marcha, `Companion.bat` lo reinicia solo cuando `.env` o el código so
 
 ## Pruebas
 
-**Rápidas** (44 pruebas en unos 3 s, sin GPU, micrófono, Ollama, nube ni servidores; no tocan nada tuyo):
-etiquetas, pronunciación, comprobación de la voz, acciones y los frenos del control de ventanas, recomendación
-por tarjeta, relevo de modelos, memoria, seguridad local, voz que espera al cargar, temporizadores y el bucle de
-control con piezas simuladas. Conviene correrlas después de cada cambio:
+**Rápidas** (unas 370 pruebas en menos de medio minuto, sin GPU, micrófono, Ollama, nube ni servidores; no tocan
+nada tuyo): etiquetas, pronunciación, comprobación de la voz, acciones y los frenos del control de ventanas,
+recomendación por tarjeta, relevo de modelos, memoria, seguridad local, voz que espera al cargar, temporizadores y el
+bucle de control con piezas simuladas. Conviene correrlas después de cada cambio:
 
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests -t .
+```
+
+Incluyen las de JavaScript de la interfaz (`tests/js/pruebas_web.mjs`): los textos de las tarjetas de Ajustes, el
+modo que se ve y las tablas del personaje (cada emoción y gesto que el modelo puede escribir tiene su animación en el
+3D, la esfera y los efectos, y cada animación corre sin fallos ni NaN, con y sin las animaciones grabadas). Van con
+Node si lo hay y, si no, con el que lleva Electron; solas:
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE = '1'; desktop\electron\electron.exe tests\js\pruebas_web.mjs; Remove-Item Env:ELECTRON_RUN_AS_NODE
 ```
 
 Las pruebas de conversación levantan su propio servidor (puerto 8201, datos en `data\prueba`): no tocan tu
